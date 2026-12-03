@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<!--
+  Pom Patrol: Jungle Defense - Legal gate + title screen (drop-in part)
+
+  HOW TO USE IN index.html
+    1. Paste BLOCK 1 (CSS) inside your <style> tag.
+    2. Paste BLOCK 2 (HTML) just before your closing </body> (above your scripts).
+    3. Paste BLOCK 3 (JS) into your main <script> (plain functions, no imports).
+    4. Start the game like this:
+           LegalGate.show(function () { startTheGame(); });
+       If the player already accepted, the callback runs straight away and
+       no screen is shown. LegalGate.isAccepted() returns true/false.
+
+  The DEMO ONLY parts (CSP meta, fonts, page variables, fake jungle backdrop,
+  demo script at the bottom) are marked so you can skip them.
+  The CSS expects the game's --ui-* variables and --display / --body fonts.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pom Patrol - Legal gate demo</title>
+<!-- DEMO ONLY: security headers, exactly as in SPEC.md -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- DEMO ONLY: the real game already loads these fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800&display=swap" rel="stylesheet" crossorigin="anonymous">
+
+<style>
+/* ===================== DEMO ONLY: page basics (the game already has these) ===================== */
+:root {
+  --ui-wood: #c98a4b;  --ui-wood-dark: #8a5428;  --ui-panel: #f6e3b4;
+  --ui-sky: #3fb6e8;   --ui-lime: #8fd14f;       --ui-orange: #ff9a2e;
+  --ui-gold: #ffd23f;  --ui-red: #e8483b;        --ui-ink: #2a1a10;  --ui-white: #fffaf0;
+  --jungle-900: #14241a; --jungle-700: #1f3a27; --jungle-500: #2f5a36;
+  --leaf: #6b9b3a; --clay: #a8693a;
+  --display: 'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', sans-serif;
+  --body: 'Nunito', 'Trebuchet MS', Verdana, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--jungle-900); font-family: var(--body); font-weight: 800; color: var(--ui-ink); }
+/* Fake "3D jungle" made of flat shapes, so the dark overlay has something to show through */
+#demoBackdrop { position: fixed; inset: 0; background: #2f5a36; overflow: hidden; }
+#demoBackdrop .road { position: absolute; left: -10%; top: 58%; width: 120%; height: 70px; background: var(--clay); transform: rotate(-6deg); }
+#demoBackdrop .tree { position: absolute; border-radius: 50%; background: #1f3a27; border: 5px solid #14241a; }
+#demoMsg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: var(--display); font-size: 40px; color: var(--ui-white); -webkit-text-stroke: 4px var(--ui-ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ui-ink); text-align: center; }
+#demoMsg[hidden] { display: none; }
+/* =============================== END DEMO ONLY =============================== */
+
+
+/* ############################################################################
+   BLOCK 1 of 3: CSS  (paste into the game's <style>)
+   Every class starts with "lg-" so it cannot clash with the game's styles.
+   ############################################################################ */
+
+/* The full-screen dark layer. Flat, semi-transparent, NO gradient, so the
+   jungle shows faintly behind. overflow:auto lets tiny windows scroll. */
+#lg-root {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; overflow: auto;
+  padding: 64px 0 14px;   /* top room so the Pom head (which pokes above the card) is never cut off */
+  background: rgba(20, 36, 26, 0.72);
+  font-family: var(--body); font-weight: 800; color: var(--ui-ink);
+}
+#lg-root[hidden] { display: none; }
+
+/* Cartoon outlined text (same recipe as the game's .outlined) */
+.lg-outlined {
+  color: var(--ui-white);
+  -webkit-text-stroke: 5px var(--ui-ink);
+  paint-order: stroke fill;
+  text-shadow: 0 4px 0 var(--ui-ink);
+}
+
+/* The cream title card. margin:auto centres it, and still lets it scroll
+   when the window is shorter than the card. */
+.lg-card {
+  position: relative;
+  margin: auto; padding: 18px 28px 26px;
+  width: min(480px, calc(100% - 24px));
+  background: var(--ui-panel);
+  border: 5px solid var(--ui-ink);
+  border-radius: 22px;
+  box-shadow: 0 8px 0 var(--ui-ink), inset 0 0 0 5px var(--ui-wood);
+  text-align: center;
+  animation: lg-drop 0.45s cubic-bezier(.3, 1.5, .5, 1) both;
+}
+@keyframes lg-drop { 0% { transform: translateY(-40px) scale(0.92); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+.lg-pom { display: block; width: 132px; height: 132px; margin: -62px auto 0; filter: drop-shadow(0 5px 0 var(--ui-ink)); animation: lg-bob 2.4s ease-in-out infinite; }
+@keyframes lg-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
+
+.lg-title { font-family: var(--display); font-weight: 400; font-size: 80px; line-height: 0.95; letter-spacing: 1px; margin-top: 4px; }
+.lg-sub {
+  display: inline-block; margin-top: 8px; padding: 0 6px;
+  font-family: var(--display); font-weight: 400; font-size: 40px; line-height: 1.1; letter-spacing: 1px;
+  color: var(--ui-gold);
+  -webkit-text-stroke: 5px var(--ui-ink); paint-order: stroke fill; text-shadow: 0 4px 0 var(--ui-ink);
+}
+.lg-tag { margin-top: 14px; font-size: 15px; color: var(--ui-wood-dark); }
+
+/* ---- The one checkbox ---- */
+.lg-agree { margin-top: 18px; padding: 12px 12px; background: var(--ui-white); border: 4px solid var(--ui-ink); border-radius: 14px; text-align: left; }
+.lg-check-row { display: flex; align-items: flex-start; gap: 12px; font-size: 16px; line-height: 1.55; cursor: pointer; }
+/* The real <input> stays in the page (so keyboard + screen readers work) but is invisible */
+.lg-check-input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; }
+/* The chunky lime square we draw ourselves */
+.lg-box {
+  flex: none; position: relative; width: 36px; height: 36px; margin-top: 1px;
+  background: var(--ui-white); border: 4px solid var(--ui-ink); border-radius: 9px;
+  box-shadow: 0 3px 0 var(--ui-ink);
+  transition: transform 0.06s, box-shadow 0.06s;
+}
+.lg-box svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.lg-check-input:checked + .lg-box { background: var(--ui-lime); }
+.lg-check-input:checked + .lg-box svg { opacity: 1; }
+.lg-check-row:active .lg-box { transform: translateY(3px); box-shadow: 0 0 0 var(--ui-ink); }
+.lg-check-input:focus-visible + .lg-box { outline: 4px solid var(--ui-gold); outline-offset: 3px; }
+.lg-check-input:focus-visible + .lg-box { box-shadow: 0 3px 0 var(--ui-ink), 0 0 0 7px var(--ui-ink); }
+
+/* Document names look like links but are real buttons */
+.lg-link {
+  display: inline; padding: 0 2px; margin: 0; cursor: pointer;
+  font: inherit; color: #1f7fb0; background: none; border: 0;
+  text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 3px;
+}
+.lg-link:hover { color: var(--ui-ink); background: var(--ui-gold); }
+
+/* ---- Buttons (same squash + hard shadow as the game's play button) ---- */
+.lg-btn {
+  font-family: var(--display); font-weight: 400; letter-spacing: 1px;
+  color: var(--ui-white); -webkit-text-stroke: 4px var(--ui-ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ui-ink);
+  border: 5px solid var(--ui-ink); border-radius: 18px; cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s;
+}
+.lg-start {
+  display: block; width: 100%; margin-top: 22px; padding: 6px 12px 8px; font-size: 46px; line-height: 1.1;
+  background: var(--ui-lime);
+  box-shadow: 0 8px 0 var(--ui-ink), inset 0 0 0 4px #6fb23a;
+}
+.lg-start:hover { transform: translateY(-2px); box-shadow: 0 10px 0 var(--ui-ink), inset 0 0 0 4px #6fb23a; }
+.lg-start:active { transform: translateY(5px); box-shadow: 0 3px 0 var(--ui-ink), inset 0 0 0 4px #6fb23a; }
+/* Disabled: flat grey, no hover or squash, cannot be clicked */
+.lg-start[aria-disabled="true"] { background: #c9bfa8; box-shadow: 0 8px 0 var(--ui-ink), inset 0 0 0 4px #a99f88; cursor: not-allowed; color: #efe6d0; transform: none; }
+.lg-hint { margin-top: 18px; min-height: 18px; font-size: 14px; color: var(--ui-wood-dark); }
+/* Pops once when the box gets ticked */
+.lg-start.lg-pop { animation: lg-pop 0.3s ease-out; }
+@keyframes lg-pop { 0% { transform: scale(1); } 50% { transform: scale(1.06); } 100% { transform: scale(1); } }
+
+/* ---- Document modal ---- */
+.lg-modal-wrap { position: fixed; inset: 0; z-index: 1; display: flex; overflow: auto; padding: 12px; background: rgba(42, 26, 16, 0.6); }
+.lg-modal-wrap[hidden] { display: none; }
+.lg-modal {
+  margin: auto; width: min(620px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  display: flex; flex-direction: column;
+  background: var(--ui-panel); border: 5px solid var(--ui-ink); border-radius: 20px;
+  box-shadow: 0 8px 0 var(--ui-ink), inset 0 0 0 5px var(--ui-wood);
+  animation: lg-drop 0.3s cubic-bezier(.3, 1.4, .5, 1) both;
+}
+.lg-modal:focus { outline: none; }
+.lg-modal-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px 12px 22px; background: var(--ui-wood); border-bottom: 5px solid var(--ui-ink); border-radius: 14px 14px 0 0; }
+.lg-modal-title { font-family: var(--display); font-weight: 400; font-size: 30px; line-height: 1.1; letter-spacing: 0.5px; }
+.lg-close {
+  flex: none; width: 46px; height: 46px; padding: 0; display: flex; align-items: center; justify-content: center;
+  background: var(--ui-red); border: 4px solid var(--ui-ink); border-radius: 12px; cursor: pointer;
+  box-shadow: 0 5px 0 var(--ui-ink); transition: transform 0.06s, box-shadow 0.06s;
+}
+.lg-close svg { width: 24px; height: 24px; }
+.lg-close:hover { transform: translateY(-2px); box-shadow: 0 7px 0 var(--ui-ink); }
+.lg-close:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ui-ink); }
+.lg-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 18px 24px 8px; font-size: 16px; line-height: 1.55; text-align: left; user-select: text; -webkit-user-select: text; }
+.lg-modal-body:focus-visible { outline: 4px solid var(--ui-gold); outline-offset: -8px; }
+.lg-modal-body p { margin: 0 0 14px; }
+.lg-modal-body .lg-version { display: inline-block; padding: 3px 12px; background: var(--ui-gold); border: 3px solid var(--ui-ink); border-radius: 999px; font-size: 14px; }
+.lg-modal-foot { flex: none; padding: 10px 24px 18px; text-align: center; }
+.lg-done { padding: 2px 34px 4px; font-size: 28px; background: var(--ui-orange); box-shadow: 0 6px 0 var(--ui-ink); }
+.lg-done:hover { transform: translateY(-2px); box-shadow: 0 8px 0 var(--ui-ink); }
+.lg-done:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ui-ink); }
+
+/* Thick gold focus rings on everything you can tab to */
+.lg-btn:focus-visible, .lg-close:focus-visible, .lg-link:focus-visible { outline: 4px solid var(--ui-gold); outline-offset: 3px; }
+.lg-btn:focus-visible, .lg-close:focus-visible { box-shadow: 0 6px 0 var(--ui-ink), 0 0 0 7px var(--ui-ink); }
+.lg-link:focus-visible { background: var(--ui-ink); color: var(--ui-gold); border-radius: 4px; }
+
+/* Small windows: smaller title, tighter padding. The card scrolls inside #lg-root. */
+@media (max-width: 480px), (max-height: 640px) {
+  .lg-card { padding: 14px 16px 20px; }
+  .lg-pom { width: 96px; height: 96px; margin-top: -40px; }
+  .lg-title { font-size: 56px; }
+  .lg-sub { font-size: 30px; }
+  .lg-start { font-size: 38px; margin-top: 16px; }
+  .lg-check-row { font-size: 15px; }
+  .lg-modal-body { padding: 14px 16px 4px; }
+  .lg-modal-title { font-size: 24px; }
+}
+
+/* Players who ask for less motion get no bounces, bobs or pops */
+@media (prefers-reduced-motion: reduce) {
+  .lg-card, .lg-modal, .lg-pom, .lg-start.lg-pop { animation: none; }
+  .lg-btn, .lg-close, .lg-box { transition: none; }
+  .lg-start:hover, .lg-done:hover, .lg-close:hover { transform: none; }
+}
+/* ########################### END BLOCK 1 (CSS) ########################### */
+</style>
+</head>
+<body>
+
+<!-- DEMO ONLY: stand-in for the 3D jungle -->
+<div id="demoBackdrop" aria-hidden="true">
+  <div class="road"></div>
+  <div class="tree" style="left:6%;top:12%;width:150px;height:150px"></div>
+  <div class="tree" style="left:78%;top:8%;width:190px;height:190px"></div>
+  <div class="tree" style="left:20%;top:70%;width:170px;height:170px"></div>
+  <div class="tree" style="left:64%;top:72%;width:130px;height:130px"></div>
+  <div class="tree" style="left:44%;top:6%;width:100px;height:100px"></div>
+</div>
+<div id="demoMsg" hidden>Game starts here.</div>
+
+
+<!-- ############################################################################
+     BLOCK 2 of 3: HTML  (paste before </body>, above the scripts)
+     ############################################################################ -->
+<div id="lg-root" hidden>
+  <div class="lg-card" id="lg-card">
+    <!-- The Pom head is drawn by BLOCK 3 into this empty span (from a constant string) -->
+    <span id="lg-pom-slot"></span>
+    <h1 class="lg-title lg-outlined">Pom Patrol</h1>
+    <div class="lg-sub">Jungle Defense</div>
+    <p class="lg-tag">Fluffy dogs vs. sneaky cats. Hold the den.</p>
+
+    <div class="lg-agree">
+      <label class="lg-check-row" for="lg-check">
+        <input type="checkbox" id="lg-check" class="lg-check-input">
+        <span class="lg-box" aria-hidden="true">
+          <svg viewBox="0 0 36 36"><path d="M8 18.5 L15 25 L28 10" fill="none" stroke="#2a1a10" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>I have read and agree to the
+          <button type="button" class="lg-link" data-doc="terms">Terms of Service</button>,
+          <button type="button" class="lg-link" data-doc="privacy">Privacy Policy</button> and
+          <button type="button" class="lg-link" data-doc="legal">Legal Notices</button></span>
+      </label>
+    </div>
+
+    <button type="button" id="lg-start" class="lg-btn lg-start" aria-disabled="true" aria-describedby="lg-hint">Start</button>
+    <p class="lg-hint" id="lg-hint">Tick the box to start.</p>
+  </div>
+
+  <!-- Modal that shows one document. Hidden until a link is pressed. -->
+  <div class="lg-modal-wrap" id="lg-modal-wrap" hidden>
+    <div class="lg-modal" id="lg-modal" role="dialog" aria-modal="true" aria-labelledby="lg-modal-title" tabindex="-1">
+      <div class="lg-modal-head">
+        <h2 class="lg-modal-title lg-outlined" id="lg-modal-title"></h2>
+        <button type="button" class="lg-close" id="lg-close" aria-label="Close document">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 L19 19 M19 5 L5 19" fill="none" stroke="#fffaf0" stroke-width="5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="lg-modal-body" id="lg-modal-body" tabindex="0"></div>
+      <div class="lg-modal-foot"><button type="button" class="lg-btn lg-done" id="lg-done">Back</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- The documents: static text, cloned into the modal by the JS. Nothing is built from strings. -->
+<template id="lg-doc-terms" data-title="Terms of Service">
+  <p class="lg-version">Version 1.0 — Effective 1 December 2026</p>
+  <p>These terms apply to Pom Patrol: Jungle Defense (the Game). By playing, you agree to them. The Game is free. It has no accounts, no ads, and no in-app purchases. It runs in your web browser.</p>
+  <p>The Game is provided as it is, without any warranty. The developer does not promise that it will always work or be free of bugs. To the extent the law allows, the developer is not responsible for loss or damage caused by using the Game.</p>
+  <p>Please play for fun and use the Game only in lawful ways. Do not try to break or overload the Game or the sites that host it.</p>
+  <p>The source code is released under the MIT License. Third-party libraries and fonts have their own licenses. The developer may update these terms; the version number will change when they do, and you will be asked to accept the new version. These terms are governed by the applicable law where you live. Questions: open an issue on this project's GitHub repository.</p>
+</template>
+<template id="lg-doc-privacy" data-title="Privacy Policy">
+  <p class="lg-version">Version 1.0 — Effective 1 December 2026</p>
+  <p>Pom Patrol does not collect your personal information. It has no accounts, no analytics, no cookies, and no server that receives your data. The Game saves only three things in your browser's localStorage, on your device: whether you accepted the legal documents, your mute setting, and your best round reached. These values are not sent anywhere.</p>
+  <p>The Game loads three.js from unpkg.com, which is run by Cloudflare, and the fonts Lilita One and Nunito from Google Fonts. As with any web request, these services can receive your IP address and basic browser information. If the Game is hosted on GitHub Pages, GitHub may log visitor IP addresses. The developer does not receive this information.</p>
+  <p>The Game is suitable for all ages. It asks for no name, email, or age, and it has no chat. To delete the stored data, clear the site data for the page in your browser settings. You will then be asked to accept the documents again. Questions: open an issue on this project's GitHub repository.</p>
+</template>
+<template id="lg-doc-legal" data-title="Legal Notices">
+  <p class="lg-version">Version 1.0 — Effective 1 December 2026</p>
+  <p>Pom Patrol: Jungle Defense is a free browser game inspired by the tower defense genre, including Bloons TD 6. Bloons TD 6 is a trademark of Ninja Kiwi. Pom Patrol is not affiliated with, sponsored by, or endorsed by Ninja Kiwi, and no assets from Bloons TD 6 are used.</p>
+  <p>All models, icons, and sounds in the Game are original and generated by code when the Game runs. No external art or audio files are used.</p>
+  <p>Credits: the game design and code are by the developer. three.js is a 3D library by the three.js authors, under the MIT License. The fonts Lilita One and Nunito are under the SIL Open Font License 1.1. Full details are in THIRD_PARTY_NOTICES.md.</p>
+  <p>The Game was built with help from AI tools, including Claude, made by Anthropic. The developer is responsible for the final code and text.</p>
+</template>
+<!-- ########################### END BLOCK 2 (HTML) ########################### -->
+
+
+<script>
+/* ############################################################################
+   BLOCK 3 of 3: JS  (paste into the game's <script>; plain code, no imports)
+   Public API:
+     LegalGate.show(onAccepted)  - shows the gate, or calls onAccepted() at once
+                                   if the player already accepted this version.
+     LegalGate.isAccepted()      - true if the stored value is exactly right.
+   ############################################################################ */
+var LegalGate = (function () {
+  'use strict';
+
+  // Change this string when the documents change; everyone is asked again.
+  var VERSION = '1.0';
+  var STORAGE_KEY = 'pompatrol.legal.v1';
+  var STORAGE_VALUE = 'accepted:' + VERSION;   // exactly "accepted:1.0"
+
+  // Constant SVG of the Pom head (same style as the barker shop portrait).
+  // It is a fixed string written here, never built from player data.
+  var POM_SVG =
+    '<svg class="lg-pom" viewBox="0 0 80 80" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
+    '<circle cx="64" cy="26" r="11" fill="#f4ead2" stroke="#2a1a10" stroke-width="3"/>' +
+    '<ellipse cx="40" cy="62" rx="26" ry="15" fill="#e0913a" stroke="#2a1a10" stroke-width="3"/>' +
+    '<path d="M20 30 L22 6 L38 20 Z" fill="#c27428" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/>' +
+    '<path d="M60 30 L58 6 L42 20 Z" fill="#c27428" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/>' +
+    '<circle cx="40" cy="38" r="22" fill="#e0913a" stroke="#2a1a10" stroke-width="3"/>' +
+    '<ellipse cx="40" cy="47" rx="12" ry="9" fill="#f4ead2"/>' +
+    '<ellipse cx="40" cy="43" rx="4" ry="3.2" fill="#0e1510"/>' +
+    '<path d="M40 46 L40 50 M35 51 Q40 55 45 51" fill="none" stroke="#0e1510" stroke-width="2" stroke-linecap="round"/>' +
+    '<circle cx="31" cy="34" r="3.2" fill="#0e1510"/><circle cx="49" cy="34" r="3.2" fill="#0e1510"/>' +
+    '<circle cx="32" cy="33" r="1" fill="#fffaf0"/><circle cx="50" cy="33" r="1" fill="#fffaf0"/>' +
+    '</svg>';
+
+  // ---------- Storage (every access is wrapped in try/catch) ----------
+  // If storage is blocked (private mode, disabled), these fail quietly and
+  // the gate simply appears on every visit.
+  function readStored() {
+    try { return window.localStorage.getItem(STORAGE_KEY); }
+    catch (e) { return null; }
+  }
+  function writeStored() {
+    try { window.localStorage.setItem(STORAGE_KEY, STORAGE_VALUE); return true; }
+    catch (e) { return false; }
+  }
+  // Only the exact value counts. Anything else (old version, junk) means "ask again".
+  function isAccepted() {
+    return readStored() === STORAGE_VALUE;
+  }
+
+  // ---------- Small helpers ----------
+  function byId(id) { return document.getElementById(id); }
+
+  // Turn the constant SVG string into a real element without innerHTML.
+  function makePomSvg() {
+    var doc = new DOMParser().parseFromString(POM_SVG, 'image/svg+xml');
+    return document.importNode(doc.documentElement, true);
+  }
+
+  var built = false;            // have we drawn the Pom and wired events yet?
+  var onAcceptedCb = null;      // the game's callback
+  var openerBtn = null;         // the link that opened the modal (focus goes back here)
+  var modalOpen = false;
+
+  // ---------- Modal ----------
+  var FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+  function openDoc(docName, opener) {
+    var tpl = byId('lg-doc-' + docName);
+    if (!tpl) { return; }
+    openerBtn = opener;
+    byId('lg-modal-title').textContent = tpl.getAttribute('data-title');
+    var body = byId('lg-modal-body');
+    body.replaceChildren(document.importNode(tpl.content, true));   // clone the static text
+    body.scrollTop = 0;
+    byId('lg-modal-wrap').hidden = false;
+    byId('lg-card').inert = true;     // the title card cannot be tabbed to while the modal is up
+    modalOpen = true;
+    byId('lg-modal').focus();
+  }
+
+  function closeDoc() {
+    if (!modalOpen) { return; }
+    modalOpen = false;
+    byId('lg-modal-wrap').hidden = true;
+    byId('lg-card').inert = false;
+    if (openerBtn) { openerBtn.focus(); }   // put focus back where the player was
+    openerBtn = null;
+  }
+
+  // One keyboard handler: Esc closes, Tab is kept inside the modal.
+  function onKeyDown(ev) {
+    if (!modalOpen) { return; }
+    if (ev.key === 'Escape') {
+      ev.preventDefault(); ev.stopPropagation();   // stop the game's own Esc (pause) from also firing
+      closeDoc();
+      return;
+    }
+    if (ev.key === 'Tab') {
+      var items = Array.prototype.slice.call(byId('lg-modal').querySelectorAll(FOCUSABLE));
+      if (items.length === 0) { ev.preventDefault(); return; }
+      var first = items[0], last = items[items.length - 1], active = document.activeElement;
+      if (ev.shiftKey && (active === first || active === byId('lg-modal'))) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+      else if (items.indexOf(active) === -1) { ev.preventDefault(); first.focus(); }
+    }
+  }
+
+  // ---------- Start button state ----------
+  function refreshStart() {
+    var ticked = byId('lg-check').checked;
+    var btn = byId('lg-start');
+    btn.setAttribute('aria-disabled', ticked ? 'false' : 'true');
+    byId('lg-hint').textContent = ticked ? 'Ready when you are.' : 'Tick the box to start.';
+    if (ticked) {
+      btn.classList.remove('lg-pop'); void btn.offsetWidth; btn.classList.add('lg-pop');
+    }
+  }
+
+  function onStart() {
+    if (byId('lg-start').getAttribute('aria-disabled') === 'true') { return; }   // not ticked yet
+    if (!byId('lg-check').checked) { return; }
+    writeStored();                               // may fail in private mode; that is fine
+    byId('lg-root').hidden = true;
+    document.removeEventListener('keydown', onKeyDown, true);
+    var cb = onAcceptedCb; onAcceptedCb = null;
+    if (typeof cb === 'function') { cb(); }
+  }
+
+  // ---------- Build once ----------
+  function build() {
+    if (built) { return; }
+    built = true;
+    byId('lg-pom-slot').replaceWith(makePomSvg());
+    byId('lg-check').addEventListener('change', refreshStart);
+    byId('lg-start').addEventListener('click', onStart);
+    var links = byId('lg-card').querySelectorAll('.lg-link');
+    Array.prototype.forEach.call(links, function (btn) {
+      btn.addEventListener('click', function () { openDoc(btn.getAttribute('data-doc'), btn); });
+    });
+    byId('lg-close').addEventListener('click', closeDoc);
+    byId('lg-done').addEventListener('click', closeDoc);
+    // Clicking the dark area outside the modal also closes it
+    byId('lg-modal-wrap').addEventListener('click', function (ev) {
+      if (ev.target === byId('lg-modal-wrap')) { closeDoc(); }
+    });
+  }
+
+  // ---------- Public: show ----------
+  function show(onAccepted) {
+    if (isAccepted()) {                       // already agreed to this version
+      if (typeof onAccepted === 'function') { onAccepted(); }
+      return;
+    }
+    build();
+    onAcceptedCb = onAccepted;
+    byId('lg-check').checked = false;
+    refreshStart();
+    byId('lg-start').classList.remove('lg-pop');
+    byId('lg-root').hidden = false;
+    document.addEventListener('keydown', onKeyDown, true);   // capture: runs before the game's keys
+    byId('lg-check').focus();
+  }
+
+  return { show: show, isAccepted: isAccepted };
+})();
+/* ########################### END BLOCK 3 (JS) ########################### */
+</script>
+
+<script>
+/* DEMO ONLY: start the gate; the callback stands in for "start the game" */
+LegalGate.show(function () {
+  document.getElementById('demoBackdrop').style.opacity = '1';
+  var msg = document.getElementById('demoMsg');
+  msg.hidden = false;
+  document.title = 'Pom Patrol - accepted';
+  window.__started = (window.__started || 0) + 1;
+});
+</script>
+</body>
+</html>

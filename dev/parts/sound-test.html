@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pom Patrol Sound Test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --jungle-900: #14241a;
+    --jungle-700: #1f3a27;
+    --jungle-500: #2f5a36;
+    --leaf: #6b9b3a;
+    --gold: #f2b53a;
+    --lives: #d9483b;
+    --cream: #f4ead2;
+    --ink: #0e1510;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px;
+    background: var(--jungle-900);
+    color: var(--cream);
+    font-family: "Nunito", Arial, sans-serif;
+    font-weight: 800;
+  }
+  h1 {
+    font-family: "Lilita One", Arial, sans-serif;
+    font-weight: 400;
+    font-size: 36px;
+    margin: 0 0 8px;
+  }
+  p.note {
+    margin: 0 0 24px;
+    color: var(--cream);
+    opacity: 0.8;
+    max-width: 640px;
+    line-height: 1.5;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+    max-width: 900px;
+  }
+  button {
+    font-family: "Lilita One", Arial, sans-serif;
+    font-size: 18px;
+    color: var(--cream);
+    background: var(--jungle-700);
+    border: 3px solid var(--ink);
+    border-radius: 8px;
+    padding: 12px 14px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 var(--ink);
+    text-align: left;
+  }
+  button:hover { background: var(--jungle-500); }
+  button:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--ink);
+  }
+  button.toggle { background: #5a3b22; }
+  button.toggle.on { background: var(--lives); }
+  .status {
+    margin-top: 24px;
+    font-size: 16px;
+    color: var(--gold);
+    min-height: 1.4em;
+  }
+  .controls {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .controls button { min-width: 180px; }
+  .label-small {
+    display: block;
+    font-family: "Nunito", Arial, sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--cream);
+    opacity: 0.7;
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+
+<h1>Pom Patrol Sound Test</h1>
+<p class="note">
+  Click any button to hear that sound. The first click also starts the audio engine,
+  because browsers block sound until the page gets a click. Rapid clicks on one button
+  are throttled to about 12 plays per second, the same as in the game.
+</p>
+
+<div class="controls">
+  <button id="muteBtn" class="toggle" type="button">Mute: off</button>
+  <button id="volumeDown" type="button">Volume down</button>
+  <button id="volumeUp" type="button">Volume up</button>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<div class="status" id="status"></div>
+
+<script src="sound.js"></script>
+<script>
+  // The sound names, with a short description of what each should sound like.
+  // The order here sets the order of the buttons.
+  var SOUNDS = [
+    { name: 'bark',       label: 'bark',        hint: 'Barker Pom shot' },
+    { name: 'snipe',      label: 'snipe',       hint: 'Sniper crack' },
+    { name: 'frost',      label: 'frost',       hint: 'Snow Pom airy swell' },
+    { name: 'pound',      label: 'pound',       hint: 'Alpha Pom thump' },
+    { name: 'hit',        label: 'hit',         hint: 'Tiny click on a hit' },
+    { name: 'pop',        label: 'pop',         hint: 'Cat defeated' },
+    { name: 'leak',       label: 'leak',        hint: 'Cat reached the den' },
+    { name: 'coin',       label: 'coin',        hint: 'Gold earned' },
+    { name: 'place',      label: 'place',       hint: 'Tower placed' },
+    { name: 'upgrade',    label: 'upgrade',     hint: 'Tower upgraded' },
+    { name: 'sell',       label: 'sell',        hint: 'Tower sold' },
+    { name: 'roundStart', label: 'roundStart',  hint: 'Round begins' },
+    { name: 'gameOver',   label: 'gameOver',    hint: 'Den lost' },
+    { name: 'victory',    label: 'victory',     hint: 'Final round won' }
+  ];
+
+  var statusEl = document.getElementById('status');
+  var muteBtn = document.getElementById('muteBtn');
+  var grid = document.getElementById('grid');
+
+  // Build one button per sound.
+  SOUNDS.forEach(function (s) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = s.label;
+    var hint = document.createElement('span');
+    hint.className = 'label-small';
+    hint.textContent = s.hint;
+    btn.appendChild(hint);
+    btn.addEventListener('click', function () {
+      // init() is safe to call every time. The first call creates the engine.
+      Sfx.init();
+      Sfx.play(s.name);
+      statusEl.textContent = 'Played: ' + s.name;
+    });
+    grid.appendChild(btn);
+  });
+
+  // Mute toggle: flips Sfx.muted through setMuted().
+  muteBtn.addEventListener('click', function () {
+    Sfx.init();
+    Sfx.setMuted(!Sfx.muted);
+    muteBtn.textContent = 'Mute: ' + (Sfx.muted ? 'on' : 'off');
+    muteBtn.classList.toggle('on', Sfx.muted);
+    statusEl.textContent = Sfx.muted ? 'Muted' : 'Sound on';
+  });
+
+  // Volume buttons: change the master volume in steps of 0.1.
+  function nudgeVolume(delta) {
+    Sfx.init();
+    Sfx.setVolume(Math.round((Sfx.volume + delta) * 10) / 10);
+    statusEl.textContent = 'Volume: ' + Sfx.volume.toFixed(1);
+  }
+  document.getElementById('volumeDown').addEventListener('click', function () { nudgeVolume(-0.1); });
+  document.getElementById('volumeUp').addEventListener('click', function () { nudgeVolume(0.1); });
+</script>
+</body>
+</html>

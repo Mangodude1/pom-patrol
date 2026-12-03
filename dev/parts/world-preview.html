@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>World preview</title>
+<style>html,body{margin:0;background:#3c4d45;overflow:hidden}#info{position:absolute;left:8px;top:8px;font:12px monospace;color:#f4ead2;background:#0e1510aa;padding:4px 8px}</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<script src="world.js"></script>
+</head><body>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// Usage: world-preview.html?seed=7&view=overview|low|ferns|bridge|den&still=1
+const q = new URLSearchParams(location.search);
+const seed = parseInt(q.get('seed') || '7', 10);
+const view = q.get('view') || 'overview';
+const still = q.get('still') === '1';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 600);
+
+const world = buildWorld(THREE, scene, { seed, mapW: 120, mapH: 80 });
+window.world = world;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+function look(px, py, pz, tx, ty, tz, fov) {
+  camera.fov = fov || 45; camera.updateProjectionMatrix();
+  camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); camera.lookAt(tx, ty, tz); controls.update();
+}
+const D = world.debug, B = world.bounds;
+if (view === 'overview') {
+  // pitch 45 degrees, FOV 45: back off until the whole map fits
+  const pitch = Math.PI / 4;
+  const tgt = new THREE.Vector3(0, 0, 3);
+  let dist = 60;
+  for (; dist < 400; dist += 2) {
+    look(tgt.x, tgt.y + Math.sin(pitch) * dist, tgt.z + Math.cos(pitch) * dist, tgt.x, tgt.y, tgt.z, 45);
+    camera.updateMatrixWorld();
+    let ok = true;
+    for (const x of [B.minX, B.maxX]) for (const z of [B.minZ, B.maxZ]) {
+      const p = new THREE.Vector3(x, world.heightAt(x, z), z).project(camera);
+      if (Math.abs(p.x) > 0.98 || Math.abs(p.y) > 0.98) ok = false;
+    }
+    if (ok) break;
+  }
+} else if (view === 'low') {
+  const u = parseFloat(q.get('u') || '0.3');
+  const p = world.path.getPointAt(u), a = world.path.getPointAt(Math.min(1, u + 0.08));
+  const dir = new THREE.Vector3().subVectors(a, p).setY(0).normalize();
+  const side = new THREE.Vector3(-dir.z, 0, dir.x);
+  const cx = p.x - dir.x * 6 + side.x * 5, cz = p.z - dir.z * 6 + side.z * 5;
+  look(cx, world.heightAt(cx, cz) + 2.6, cz, a.x, a.y + 1.5, a.z, 50);
+} else if (view === 'ferns') {
+  const f = D.fernSpot || D.shrooms[0];
+  // stand on the road side of the patch, low, looking into the jungle
+  const rp = world.path.getPoint(0); let best = null, bd = 1e9;
+  for (let u = 0; u <= 1; u += 0.002) { const p = world.path.getPointAt(u); const d = Math.hypot(p.x - f.x, p.z - f.z); if (d < bd) { bd = d; best = p; } }
+  const dx = f.x - best.x, dz = f.z - best.z, dl = Math.hypot(dx, dz);
+  const cx = f.x - dx / dl * 4.5, cz = f.z - dz / dl * 4.5;
+  look(cx, world.heightAt(cx, cz) + 1.5, cz, f.x + dx / dl * 3, world.heightAt(f.x, f.z) + 1.4, f.z + dz / dl * 3, 55);
+} else if (view === 'bridge') {
+  const b = D.bridges[0];
+  if (b) {
+    const side = new THREE.Vector3(-b.dz, 0, b.dx);
+    const cx = b.x + side.x * 7 + b.dx * 4, cz = b.z + side.z * 7 + b.dz * 4;
+    look(cx, b.y + 2.4, cz, b.x, b.y - 0.3, b.z, 50);
+  }
+} else if (view === 'den') {
+  const d = world.denPosition, f = D.denFront;
+  const cx = d.x + f.x * 11 + f.z * 4, cz = d.z + f.z * 11 - f.x * 4;
+  look(cx, d.y + 5.5, cz, d.x, d.y + 1.4, d.z, 50);
+} else if (view === 'gate') {
+  const p = world.path.getPointAt(0.05), a = world.path.getPointAt(0.0);
+  const dir = new THREE.Vector3().subVectors(a, p).setY(0).normalize();
+  look(p.x - dir.x * 6 + dir.z * 3, p.y + 3, p.z - dir.z * 6 - dir.x * 3, a.x, a.y + 2, a.z, 50);
+} else if (view === 'ruin') {
+  const r = D.ruins[Number(q.get('i') || 0)] || D.ruins[0];
+  look(r.x + 7, r.y + 4, r.z + 8, r.x, r.y + 1.2, r.z, 50);
+}
+
+const hide = (q.get('hide') || '').split(',').filter(Boolean);
+world.group.traverse(o => { if (hide.some(h => o.name.startsWith(h))) o.visible = false; });
+world.update(0.016, 3.0);
+renderer.render(scene, camera);
+window.renderAt = (t) => { world.update(0.016, t); renderer.render(scene, camera); };
+const info = renderer.info.render;
+const out = { seed, view, calls: info.calls, triangles: info.triangles, points: info.points, build: world.stats, pathLength: Math.round(world.pathLength) };
+document.getElementById('info').textContent = 'seed ' + seed + '  calls ' + info.calls + '  tris ' + info.triangles + '  build ' + world.stats.buildMs + 'ms';
+console.log('STATS ' + JSON.stringify(out));
+document.title = 'ready';
+if (!still) {
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => { world.update(clock.getDelta(), clock.elapsedTime); controls.update(); renderer.render(scene, camera); });
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+</script></body></html>

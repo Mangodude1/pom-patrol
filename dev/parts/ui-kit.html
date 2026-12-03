@@ -1,0 +1,1551 @@
+<!DOCTYPE html>
+<!--
+  Pom Patrol: Jungle Defense - UI KIT (mockup page + paste source)
+
+  Four marked sections:
+    (A) CSS   - tokens, components, states        -> paste into the game's <style>
+    (B) HTML  - every HUD element and screen      -> paste into <body>, above scripts
+    (C) SVG   - one hidden sprite of <symbol>s    -> paste once, right after <body>
+    (D) DEMO  - tiny script that cycles states    -> DO NOT paste; read it as an example
+
+  Lines marked "DEMO ONLY" (jungle backdrop, scene switcher) are for this page only.
+
+  State classes (the game's JS only toggles these):
+    .is-open .is-selected .is-unaffordable .is-locked .is-bought .is-next .is-max
+    .is-low .is-muted .is-ff .is-2x .is-disabled .is-bump
+  Scenes for screenshots: ui-kit.html?scene=gameplay|selected|selected2|tooltip|boss|
+    pause|defeat|victory|gate|collapsed|icons   (no scene = auto-cycle; keys 1-9 switch)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pom Patrol - UI kit</title>
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" crossorigin="anonymous">
+<style>
+/* ##########################################################################
+   (A) CSS
+   ########################################################################## */
+
+/* ---------- A1. Tokens ----------------------------------------------------
+   Colour: the SPEC palette plus one darker "lip" shade per colour (used for
+   the bottom edge of buttons) and one lighter "hi" shade (top shine).
+   Every colour is a single flat fill. */
+:root {
+  --ink: #2a1a10;
+  --paper: #fffaf0;
+  --cream: #f6e3b4;   --cream-dark: #e2c487;
+  --wood: #c98a4b;    --wood-dark: #8a5428;   --wood-light: #e0a866;  --wood-grain: #a86c33;
+  --sky: #3fb6e8;     --sky-dark: #2392c6;    --sky-leaf: #33a2d6;
+  --lime: #8fd14f;    --lime-dark: #5f9f2d;   --lime-hi: #b4e581;
+  --orange: #ff9a2e;  --orange-dark: #d0680f; --orange-hi: #ffbe73;
+  --gold: #ffd23f;    --gold-dark: #d99f19;
+  --red: #e8483b;     --red-dark: #a92a20;    --red-hi: #f27d72;
+  --stone: #cfc4ab;   --stone-dark: #a2967c;  --stone-text: #f4eddc;
+
+  /* Type */
+  --display: 'Lilita One', 'Arial Rounded MT Bold', sans-serif;
+  --body: 'Nunito', 'Trebuchet MS', sans-serif;
+
+  /* Outline system: every border is 3px ink. Outlined text uses a stroke
+     twice as wide because paint-order puts half of it behind the fill. */
+  --line: 3px;
+  --ol: 6px;          /* outlined text: 3px visible */
+  --ol-heavy: 10px;   /* titles only: 5px visible */
+
+  /* Hard shadow scale (no blur, ever) */
+  --sh-1: 0 2px 0 var(--ink);
+  --sh-2: 0 4px 0 var(--ink);
+  --sh-3: 0 6px 0 var(--ink);
+  --sh-4: 0 9px 0 var(--ink);
+
+  /* Hand-cut corners: each corner slightly different so nothing looks stamped
+     from one template. */
+  --r-card: 0.9rem 1.1rem 0.8rem 1.15rem / 1rem 0.8rem 1.1rem 0.9rem;
+  --r-btn: 0.75rem 0.6rem 0.85rem 0.65rem / 0.65rem 0.85rem 0.6rem 0.8rem;
+  --r-chip: 0.5rem 0.4rem 0.55rem 0.45rem;
+
+  --bounce: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* The whole HUD scales with the window through rem: 11px at 1024x640,
+   about 13px at 1280x720, 17px at 1920x1080. */
+html { font-size: clamp(11.5px, min(1.02vw, 1.8vh), 17px); }
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; font-family: var(--body); font-weight: 800; color: var(--ink); background: #14241a; }
+button { font: inherit; color: inherit; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- A2. Shared pieces ---------------------------------------------- */
+
+/* Outlined cartoon text */
+.ol {
+  color: var(--paper);
+  -webkit-text-stroke: var(--ol) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--ink);
+}
+
+/* SVG "skin": a hand-drawn plank/board shape stretched behind an element.
+   The parent needs .skinned. Colours come in through custom properties:
+   --pk (fill), --pk-grain (grain lines), --pk-in (inner panel of frames). */
+.skinned { position: relative; isolation: isolate; }
+.skin {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  z-index: -1; overflow: visible; pointer-events: none;
+  filter: drop-shadow(0 var(--drop, 4px) 0 var(--ink));
+}
+
+/* Nails / pegs that hold signs on */
+.nail {
+  position: absolute; width: 0.7rem; height: 0.7rem; border-radius: 50%;
+  background: var(--wood-dark); border: var(--line) solid var(--ink);
+  box-shadow: inset 0.14rem 0.14rem 0 var(--wood-light);
+}
+.nail--tl { left: 0.55rem; top: 0.5rem; }
+.nail--tr { right: 0.55rem; top: 0.55rem; }
+.nail--bl { left: 0.6rem; bottom: 0.6rem; }
+.nail--br { right: 0.5rem; bottom: 0.55rem; }
+
+/* Icons from the sprite */
+.i { width: 1em; height: 1em; flex: none; display: inline-block; vertical-align: middle; overflow: visible; }
+
+/* Focus: thick gold ring with an ink edge, visible on wood, cream and jungle */
+:where(button, [tabindex]):focus-visible { outline: 4px solid var(--gold); outline-offset: 3px; }
+
+/* ---------- A3. Buttons ------------------------------------------------------- */
+.btn {
+  --bg: var(--lime); --lip: var(--lime-dark); --hi: var(--lime-hi);
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.45em;
+  padding: 0.5em 1.1em 0.62em; cursor: pointer;
+  font-family: var(--display); font-weight: 400; font-size: 1.45rem; line-height: 1; letter-spacing: 0.02em;
+  color: var(--paper); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill;
+  background: var(--bg);
+  border: var(--line) solid var(--ink); border-radius: var(--r-btn);
+  box-shadow: inset 0 3px 0 var(--hi), inset 0 -0.3rem 0 var(--lip), var(--sh-2);
+  transition: transform 0.09s var(--bounce), box-shadow 0.09s;
+}
+.btn .i { font-size: 1.1em; }
+.btn:hover { transform: translateY(-2px) scale(1.03); box-shadow: inset 0 3px 0 var(--hi), inset 0 -0.3rem 0 var(--lip), var(--sh-3); }
+.btn:active { transform: translateY(3px) scale(1.02, 0.96); box-shadow: inset 0 3px 0 var(--hi), inset 0 -0.15rem 0 var(--lip), 0 1px 0 var(--ink); }
+.btn--orange { --bg: var(--orange); --lip: var(--orange-dark); --hi: var(--orange-hi); }
+.btn--sky    { --bg: var(--sky);    --lip: var(--sky-dark);    --hi: #7dcdf0; }
+.btn--red    { --bg: var(--red);    --lip: var(--red-dark);    --hi: var(--red-hi); }
+.btn--cream  { --bg: var(--cream);  --lip: var(--cream-dark);  --hi: var(--paper); color: var(--ink); -webkit-text-stroke: 0; }
+.btn.is-disabled, .btn[aria-disabled="true"] {
+  --bg: var(--stone); --lip: var(--stone-dark); --hi: #ddd4be;
+  color: var(--stone-text); cursor: not-allowed; transform: none;
+}
+
+/* Small square/round icon buttons (pause, mute, close, arrows) */
+.ibtn {
+  --bg: var(--wood); --lip: var(--wood-dark); --hi: var(--wood-light);
+  display: inline-grid; place-items: center; width: 3.1rem; height: 3.1rem; padding: 0; cursor: pointer;
+  background: var(--bg); color: var(--paper);
+  border: var(--line) solid var(--ink); border-radius: 50% 46% 52% 48% / 48% 52% 46% 50%;
+  box-shadow: inset 0 3px 0 var(--hi), inset 0 -0.28rem 0 var(--lip), var(--sh-2);
+  transition: transform 0.09s var(--bounce), box-shadow 0.09s;
+}
+.ibtn .i { font-size: 1.6rem; }
+.ibtn:hover { transform: translateY(-2px) rotate(-4deg); }
+.ibtn:active { transform: translateY(3px) scale(1.04, 0.94); box-shadow: inset 0 3px 0 var(--hi), inset 0 -0.14rem 0 var(--lip), 0 1px 0 var(--ink); }
+.ibtn--red { --bg: var(--red); --lip: var(--red-dark); --hi: var(--red-hi); border-radius: var(--r-btn); width: 2.5rem; height: 2.5rem; }
+.ibtn--red .i { font-size: 1.25rem; }
+.ibtn.is-selected { --bg: var(--gold); --lip: var(--gold-dark); --hi: #ffe58a; color: var(--ink); }
+.ibtn.is-muted { --bg: var(--stone); --lip: var(--stone-dark); --hi: #ddd4be; }
+/* mute button carries both icons; the state picks one */
+.ibtn .i-off, .ibtn.is-muted .i-on { display: none; }
+.ibtn.is-muted .i-off { display: inline-block; }
+
+/* ---------- A4. HUD frame ------------------------------------------------------ */
+#hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+#hud button, #hud .tip { pointer-events: auto; }
+
+/* ---------- A5. Resource plaques (lives, gold) -------------------------------- */
+.res-stack { position: absolute; left: 1.2rem; top: 1.5rem; display: flex; flex-direction: column; gap: 0.55rem; }
+.res {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  display: flex; align-items: center; height: 3.5rem; min-width: 11.2rem;
+  padding: 0 1.2rem 0 3.7rem; margin-left: 0.4rem;
+}
+#hud-lives { transform: rotate(-1.5deg); }
+#hud-gold  { transform: rotate(1deg); margin-left: 0.9rem; }
+.res-badge { position: absolute; left: -0.9rem; top: 50%; width: 4.3rem; height: 4.3rem; margin-top: -2.3rem; filter: drop-shadow(0 3px 0 var(--ink)); }
+#hud-gold .res-badge { width: 3.9rem; height: 3.9rem; margin-top: -2rem; left: -0.7rem; }
+.res-num { font-family: var(--display); font-size: 2.45rem; line-height: 1; letter-spacing: 0.02em; margin-top: -0.15rem; }
+/* bump when the number changes (JS re-adds .is-bump) */
+.res-num.is-bump { animation: bump 0.32s var(--bounce); }
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.3, 1.18); } 100% { transform: scale(1); } }
+/* Low lives (20 or fewer): the plank turns red and throbs */
+#hud-lives.is-low { --pk: var(--red); --pk-grain: var(--red-dark); animation: throb 0.9s ease-in-out infinite; }
+#hud-lives.is-low .res-badge { animation: wobble 0.9s ease-in-out infinite; }
+@keyframes throb { 0%, 100% { transform: rotate(-1.5deg) scale(1); } 50% { transform: rotate(-1.5deg) scale(1.07); } }
+@keyframes wobble { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+
+/* Floating "+$10" where a cat is stopped */
+.pop-gold {
+  position: absolute; font-family: var(--display); font-size: 1.6rem; line-height: 1;
+  color: var(--gold); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink);
+  animation: popRise 1.1s var(--bounce) forwards; pointer-events: none; white-space: nowrap;
+}
+@keyframes popRise {
+  0% { transform: translateY(0.6rem) scale(0.4); opacity: 0; }
+  20% { transform: translateY(0) scale(1.15); opacity: 1; }
+  70% { transform: translateY(-1.6rem) scale(1); opacity: 1; }
+  100% { transform: translateY(-2.4rem) scale(0.9); opacity: 0; }
+}
+.pops-demo .pop-gold { animation-iteration-count: infinite; animation-duration: 2.2s; }
+
+/* ---------- A6. Top right: buttons + hanging round sign ----------------------- */
+.top-right { position: absolute; right: 1rem; top: 0; display: flex; align-items: flex-start; gap: 0.6rem; }
+.top-btns { display: flex; gap: 0.5rem; margin-top: 1.1rem; }
+.round-sign {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  margin-top: 1.25rem; padding: 0.45rem 1.2rem 0.6rem; min-width: 10.5rem;
+  display: flex; flex-direction: column; align-items: center;
+  transform: rotate(1.8deg); transform-origin: 50% -1.2rem;
+}
+.round-sign .rope {
+  position: absolute; top: -1.35rem; width: 0.55rem; height: 1.6rem; z-index: -2;
+  background: var(--cream-dark); border-left: var(--line) solid var(--ink); border-right: var(--line) solid var(--ink);
+}
+.round-sign .rope--l { left: 1.6rem; } .round-sign .rope--r { right: 1.6rem; }
+.round-sign .nail { top: 0.25rem; }
+.round-sign .nail--tl { left: 1.45rem; } .round-sign .nail--tr { right: 1.45rem; }
+.round-label { font-family: var(--display); font-size: 1.1rem; line-height: 1; color: var(--ink); margin-top: 0.25rem; }
+.round-num { font-family: var(--display); font-size: 2.3rem; line-height: 1; white-space: nowrap; }
+.round-num small { font-size: 1.25rem; margin-left: 0.15rem; }
+.round-sign.is-bump { animation: swing 0.7s var(--bounce); }
+@keyframes swing { 0% { transform: rotate(1.8deg); } 30% { transform: rotate(-5deg); } 60% { transform: rotate(4deg); } 100% { transform: rotate(1.8deg); } }
+
+/* ---------- A7. Shop panel ------------------------------------------------------ */
+#shop {
+  position: absolute; right: 0.9rem; top: 7.6rem; width: 17.8rem;
+  display: flex; align-items: flex-start;
+  transition: transform 0.35s var(--bounce);
+}
+#shop:not(.is-open) { transform: translateX(calc(100% + 0.9rem - 2.1rem)); }
+.shop-tab {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  flex: none; width: 2.6rem; height: 5.4rem; margin-top: 4.2rem; margin-right: -0.5rem; padding: 0 0.6rem 0 0;
+  display: grid; place-items: center; cursor: pointer; color: var(--paper);
+  background: var(--wood); border: var(--line) solid var(--ink); border-right: 0;
+  border-radius: 0.9rem 0 0 1.1rem / 1rem 0 0 0.8rem;
+  box-shadow: inset 3px 3px 0 var(--wood-light), var(--sh-2);
+}
+.shop-tab .i { font-size: 1.3rem; transition: transform 0.25s; }
+#shop:not(.is-open) .shop-tab .i { transform: scaleX(-1); }
+.shop-tab:hover { background: var(--wood-light); }
+.shop-body {
+  --pk: var(--sky); --drop: 6px;
+  flex: 1; padding: 3.6rem 0.85rem 1rem;
+}
+.shop-body > .leafs { position: absolute; inset: 0.7rem; width: calc(100% - 1.4rem); height: calc(100% - 1.4rem); z-index: -1; border-radius: 0.6rem; }
+.shop-head {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  position: absolute; left: 0; right: -0.5rem; top: -0.9rem; height: 3.6rem;
+  display: grid; place-items: center; transform: rotate(-1.6deg);
+}
+.shop-head h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.75rem; line-height: 1; letter-spacing: 0.02em; }
+.shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem 0.6rem; }
+
+/* Tower card: a little collectible card. Portrait stands on a wooden plinth
+   inside a sky doorway. */
+.card {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.15rem;
+  padding: 0.4rem 0.4rem 0.45rem; cursor: pointer; text-align: center;
+  background: var(--cream); border: var(--line) solid var(--ink); border-radius: var(--r-card);
+  box-shadow: inset 0 -0.25rem 0 var(--cream-dark), var(--sh-2);
+  transition: transform 0.14s var(--bounce), box-shadow 0.14s;
+}
+.card:nth-child(2n) { border-radius: 1.1rem 0.85rem 1.15rem 0.8rem / 0.85rem 1.1rem 0.9rem 1rem; }
+.card-window {
+  position: relative; width: 100%; height: 4.9rem; overflow: hidden;
+  background: var(--sky); border: var(--line) solid var(--ink);
+  border-radius: 2.6rem 2.6rem 0.4rem 0.4rem / 2.2rem 2.2rem 0.4rem 0.4rem;
+}
+.card-plinth {
+  position: absolute; left: 18%; right: 18%; bottom: -0.2rem; height: 1.05rem;
+  background: var(--wood); border: var(--line) solid var(--ink); border-radius: 0.35rem 0.35rem 0 0;
+  box-shadow: inset 0 0.25rem 0 var(--wood-light);
+}
+.card-portrait { position: absolute; left: 50%; bottom: 0.45rem; width: 4.1rem; height: 4.1rem; margin-left: -2.05rem; z-index: 1; }
+.card-portrait svg, .upg-portrait svg, .tip-portrait svg { width: 100%; height: 100%; display: block; }
+.card-name { font-weight: 900; font-size: 0.88rem; line-height: 1.05; min-height: 1.8em; display: grid; place-items: center; }
+.card-price {
+  display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.05rem 0.55rem 0.1rem 0.25rem;
+  font-family: var(--display); font-size: 1.15rem; line-height: 1;
+  color: var(--gold); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill;
+}
+.card-price .i { font-size: 1.15rem; }
+.card-lock { display: none; }
+
+.card:hover { transform: translateY(-3px) scale(1.06); box-shadow: inset 0 -0.25rem 0 var(--cream-dark), var(--sh-3); z-index: 2; }
+.card:active { transform: translateY(2px) scale(1.03, 0.96); box-shadow: inset 0 -0.15rem 0 var(--cream-dark), var(--sh-1); }
+/* Placing: lifted with a lime ring and a tag */
+.card.is-selected { background: var(--lime-hi); transform: translateY(-3px); box-shadow: inset 0 -0.25rem 0 var(--lime), 0 0 0 4px var(--lime), 0 0 0 7px var(--ink), 0 10px 0 var(--ink); z-index: 2; }
+.card.is-selected::after {
+  content: "Placing"; position: absolute; top: -0.85rem; right: -0.5rem; transform: rotate(6deg);
+  padding: 0.1rem 0.45rem 0.18rem; font-family: var(--display); font-size: 0.85rem; color: var(--ink);
+  background: var(--gold); border: var(--line) solid var(--ink); border-radius: var(--r-chip); box-shadow: var(--sh-1);
+}
+/* Can't afford: card goes chalky, price turns red */
+.card.is-unaffordable { background: var(--stone); box-shadow: inset 0 -0.25rem 0 var(--stone-dark), var(--sh-2); }
+.card.is-unaffordable .card-window { filter: saturate(0.25) brightness(0.92); }
+.card.is-unaffordable .card-name { color: #6b5a48; }
+.card.is-unaffordable .card-price { color: var(--red); }
+/* Locked: dark silhouette, padlock, unlock round instead of price */
+.card.is-locked { cursor: not-allowed; background: var(--stone); box-shadow: inset 0 -0.25rem 0 var(--stone-dark), var(--sh-2); }
+.card.is-locked:hover, .card.is-locked:active { transform: none; }
+.card.is-locked .card-window { background: var(--stone-dark); }
+.card.is-locked .card-portrait { filter: brightness(0); opacity: 0.45; }
+.card.is-locked .card-price { display: none; }
+.card.is-locked .card-name { color: #6b5a48; }
+.card.is-locked .card-lock {
+  display: inline-flex; align-items: center; gap: 0.25rem; font-family: var(--display); font-size: 0.95rem; color: var(--ink);
+  padding: 0.12rem 0.5rem 0.18rem; background: var(--cream); border: var(--line) solid var(--ink); border-radius: var(--r-chip);
+}
+.card-lock .i { font-size: 1rem; }
+/* The 5th card (Alpha) is a wide card across both columns */
+.card--wide { grid-column: span 2; flex-direction: row; gap: 0.55rem; padding: 0.4rem 0.5rem 0.45rem 0.4rem; text-align: left; }
+.card--wide .card-window { width: 5.6rem; height: 4.6rem; flex: none; }
+.card--wide .card-info { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+.card--wide .card-name { min-height: 0; font-size: 0.95rem; place-items: start; }
+
+/* Shop tooltip: a paper note pinned beside the hovered card */
+.tip {
+  position: absolute; right: 20rem; top: 10rem; width: 16rem; z-index: 5;
+  padding: 0.8rem 0.95rem 0.9rem; pointer-events: none;
+  background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-3);
+  transform: rotate(-1deg) scale(0.6); opacity: 0; visibility: hidden;
+  transition: transform 0.18s var(--bounce), opacity 0.12s, visibility 0s 0.18s;
+}
+.tip.is-open { transform: rotate(-1deg) scale(1); opacity: 1; visibility: visible; transition: transform 0.18s var(--bounce), opacity 0.12s; }
+.tip::after { /* pointer toward the card, drawn with borders */
+  content: ""; position: absolute; right: -1.05rem; top: 1.6rem;
+  border: 0.55rem solid transparent; border-left: 0.6rem solid var(--paper);
+  filter: drop-shadow(3px 0 0 var(--ink));
+}
+.tip-name { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.45rem; line-height: 1.05; }
+.tip-role { margin: 0.25rem 0 0.7rem; font-size: 0.95rem; line-height: 1.3; color: #5a3b22; }
+.tip-stats { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.6rem; align-items: center; margin: 0; }
+.tip-stats dt { font-weight: 900; font-size: 0.9rem; }
+.tip-stats dd { margin: 0; display: flex; gap: 0.2rem; }
+.pip { width: 1.4rem; height: 1rem; background: var(--cream); border: var(--line) solid var(--ink); border-radius: 0.25rem; }
+.pip.is-on { background: var(--lime); box-shadow: inset 0 -0.15rem 0 var(--lime-dark); }
+.tip-tag {
+  display: inline-flex; align-items: center; gap: 0.3rem; margin-top: 0.65rem; padding: 0.15rem 0.5rem 0.2rem;
+  font-weight: 900; font-size: 0.8rem; background: var(--gold); border: var(--line) solid var(--ink); border-radius: var(--r-chip);
+}
+.tip-tag[hidden] { display: none; }
+
+/* ---------- A8. Upgrade panel (left) ------------------------------------------- */
+#upgrade-panel {
+  --pk: var(--wood); --pk-grain: var(--wood-grain); --pk-in: var(--cream); --drop: 6px;
+  position: absolute; left: 1rem; top: 10rem; width: 21.5rem; padding: 1.8rem 1.95rem 2.1rem;
+  transform: translateX(calc(-100% - 2rem)); transition: transform 0.32s var(--bounce);
+}
+#upgrade-panel.is-open { transform: none; }
+.upg-close { position: absolute; right: -0.7rem; top: -0.8rem; }
+.upg-head { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.6rem; }
+.upg-window {
+  position: relative; flex: none; width: 4.8rem; height: 4.6rem; overflow: hidden;
+  background: var(--sky); border: var(--line) solid var(--ink); border-radius: 2.4rem 2.4rem 0.4rem 0.4rem / 2rem 2rem 0.4rem 0.4rem;
+}
+.upg-window .card-plinth { left: 16%; right: 16%; }
+.upg-portrait { position: absolute; left: 50%; bottom: 0.4rem; width: 4rem; height: 4rem; margin-left: -2rem; z-index: 1; }
+.upg-name { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.65rem; line-height: 1; }
+.upg-stopped { margin: 0.25rem 0 0; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.9rem; color: #5a3b22; }
+.upg-stopped .i { font-size: 1rem; color: var(--wood-dark); }
+.upg-stopped b { font-family: var(--display); font-weight: 400; font-size: 1.1rem; color: var(--ink); }
+
+.path { margin-top: 0.55rem; }
+.path-name { margin: 0 0 0.3rem; font-weight: 900; font-size: 0.9rem; color: #5a3b22; }
+.tiers { display: flex; gap: 0.35rem; height: 3.5rem; }
+.tier {
+  flex: 0 0 2.6rem; display: grid; place-items: center; padding: 0;
+  border: var(--line) solid var(--ink); border-radius: var(--r-btn);
+  background: var(--cream-dark); color: var(--ink); box-shadow: var(--sh-1);
+}
+.tier .i { font-size: 1.35rem; }
+.tier.is-bought { background: var(--lime); color: var(--paper); box-shadow: inset 0 -0.2rem 0 var(--lime-dark), var(--sh-1); }
+.tier.is-locked { background: var(--cream-dark); color: #8f7650; }
+.tier.is-locked .i { font-size: 1.1rem; }
+/* The next tier is a real button: big, lime, with name and price */
+.tier.is-next {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.1rem;
+  padding: 0 0.6rem 0.2rem; cursor: pointer; text-align: left;
+  background: var(--lime); box-shadow: inset 0 3px 0 var(--lime-hi), inset 0 -0.28rem 0 var(--lime-dark), var(--sh-2);
+  transition: transform 0.09s var(--bounce), box-shadow 0.09s;
+}
+.tier-title { font-weight: 900; font-size: 0.9rem; line-height: 1.05; }
+.tier-price { display: inline-flex; align-items: center; gap: 0.3rem; font-family: var(--display); font-size: 1.3rem; line-height: 1; color: var(--paper); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill; }
+.tier-price .i { font-size: 1rem; }
+.tier.is-next:hover { transform: translateY(-2px); box-shadow: inset 0 3px 0 var(--lime-hi), inset 0 -0.28rem 0 var(--lime-dark), var(--sh-3); }
+.tier.is-next:active { transform: translateY(3px) scale(1.02, 0.95); box-shadow: inset 0 3px 0 var(--lime-hi), inset 0 -0.14rem 0 var(--lime-dark), 0 1px 0 var(--ink); }
+.tier.is-next.is-unaffordable { cursor: not-allowed; background: var(--stone); box-shadow: inset 0 -0.28rem 0 var(--stone-dark), var(--sh-2); transform: none; }
+.tier.is-next.is-unaffordable .tier-title { color: #6b5a48; }
+.tier.is-next.is-unaffordable .tier-price { color: var(--red); }
+.tier-max {
+  flex: 1; display: grid; place-items: center; transform: rotate(-3deg);
+  font-family: var(--display); font-size: 1.7rem; letter-spacing: 0.06em;
+  color: var(--gold); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill; text-shadow: var(--sh-1);
+  background: var(--paper); border: var(--line) dashed var(--ink); border-radius: var(--r-btn);
+}
+.path.is-max .tier-max { animation: stamp 0.4s var(--bounce); }
+@keyframes stamp { 0% { transform: rotate(-12deg) scale(1.6); opacity: 0; } 100% { transform: rotate(-3deg) scale(1); opacity: 1; } }
+
+.target-row { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.85rem; }
+.target-row .ibtn { width: 2.6rem; height: 2.6rem; }
+.target-row .ibtn .i { font-size: 1.2rem; }
+.target-val {
+  flex: 1; height: 2.6rem; display: flex; align-items: center; justify-content: center; gap: 0.4rem;
+  font-family: var(--display); font-size: 1.3rem; color: var(--ink);
+  background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-chip); box-shadow: inset 0 -0.2rem 0 var(--cream-dark);
+}
+.target-val .i { font-size: 1.3rem; color: var(--wood-dark); }
+.sell { width: 100%; margin-top: 0.8rem; font-size: 1.5rem; }
+
+/* ---------- A9. Play token (bottom right) --------------------------------------- */
+.play-dock { position: absolute; right: 1.3rem; bottom: 0.9rem; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; }
+#btn-play {
+  --face: var(--lime); --face-lip: var(--lime-dark); --pk: var(--wood); --pk-grain: var(--wood-grain);
+  position: relative; width: 6.6rem; height: 6.6rem; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--paper); border-radius: 50%;
+  transition: transform 0.12s var(--bounce);
+}
+#btn-play .skin { --drop: 6px; }
+#btn-play .glyph { position: absolute; left: 50%; top: 50%; width: 3rem; height: 3rem; margin: -1.6rem 0 0 -1.4rem; }
+#btn-play .glyph-ff { display: none; margin-left: -1.55rem; }
+#btn-play:hover { transform: translateY(-2px) rotate(-6deg); }
+#btn-play:active { transform: translateY(4px) scale(1.06, 0.9); }
+#btn-play.is-ff { --face: var(--cream); --face-lip: var(--cream-dark); color: var(--paper); }
+#btn-play.is-ff .glyph-play { display: none; }
+#btn-play.is-ff .glyph-ff { display: block; }
+#btn-play.is-ff.is-2x { --face: var(--orange); --face-lip: var(--orange-dark); }
+#btn-play .speed-chip {
+  display: none; position: absolute; right: -0.4rem; top: -0.2rem; transform: rotate(10deg);
+  padding: 0.1rem 0.45rem 0.2rem; font-family: var(--display); font-size: 1.05rem; color: var(--ink);
+  background: var(--gold); border: var(--line) solid var(--ink); border-radius: var(--r-chip); box-shadow: var(--sh-1);
+}
+#btn-play.is-2x .speed-chip { display: block; animation: bump 0.3s var(--bounce); }
+#btn-play.is-ff:not(.is-2x) .glyph-ff { color: var(--orange); }
+.play-label { font-family: var(--display); font-size: 1.35rem; line-height: 1; }
+
+/* ---------- A10. Banner (round start / boss) ------------------------------------ */
+#banner {
+  --pk: var(--wood); --pk-grain: var(--wood-grain); --drop: 7px;
+  position: absolute; left: 50%; top: 24%; width: 27rem; height: 6.2rem; margin-left: -13.5rem;
+  display: flex; align-items: center; justify-content: center; gap: 1rem;
+  transform: translateX(-140vw) rotate(-2deg); visibility: hidden;
+}
+#banner.is-open { visibility: visible; animation: bannerIn 0.55s var(--bounce) forwards; }
+@keyframes bannerIn { 0% { transform: translateX(-120vw) rotate(-8deg); } 70% { transform: translateX(1.2rem) rotate(1deg); } 100% { transform: translateX(0) rotate(-2deg); } }
+.banner-text { font-family: var(--display); font-size: 3.7rem; line-height: 1; --ol: var(--ol-heavy); text-shadow: var(--sh-2); }
+.banner-copy { display: flex; flex-direction: column; align-items: flex-start; }
+.banner-kicker, .banner-icon { display: none; }
+#banner.banner--boss { --pk: var(--red); --pk-grain: var(--red-dark); width: 33rem; margin-left: -16.5rem; height: 7rem; }
+#banner.banner--boss .banner-icon { display: block; width: 6.2rem; height: 6.2rem; margin: -1.6rem 0 0 -2.4rem; filter: drop-shadow(0 4px 0 var(--ink)); }
+#banner.banner--boss .banner-kicker { display: block; font-family: var(--display); font-size: 1.3rem; color: var(--gold); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill; }
+#banner.banner--boss .banner-text { font-size: 2.6rem; }
+#banner .nail--tl, #banner .nail--bl { left: 0.8rem; } #banner .nail--tr, #banner .nail--br { right: 0.8rem; }
+
+/* ---------- A11. Toast (placement errors) --------------------------------------- */
+#toast {
+  position: absolute; left: 50%; bottom: 5.4rem; z-index: 6;
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 1.1rem 0.55rem 0.55rem;
+  font-weight: 900; font-size: 1.05rem; white-space: nowrap;
+  background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-3);
+  transform: translateX(-50%) rotate(1deg) scale(0.5); opacity: 0; visibility: hidden;
+  transition: transform 0.2s var(--bounce), opacity 0.12s, visibility 0s 0.2s;
+}
+#toast.is-open { transform: translateX(-50%) rotate(1deg) scale(1); opacity: 1; visibility: visible; transition: transform 0.2s var(--bounce), opacity 0.12s; }
+.toast-badge { flex: none; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; color: var(--paper); background: var(--red); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: inset 0 -0.2rem 0 var(--red-dark); }
+.toast-badge .i { font-size: 1.05rem; }
+
+/* ---------- A12. Controls hint bar ---------------------------------------------- */
+#hint-bar {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  position: absolute; left: 1rem; bottom: 1rem; max-width: calc(100vw - 13rem);
+  display: flex; align-items: center; gap: 0.7rem; padding: 0.4rem 1rem 0.45rem 0.45rem;
+}
+#hint-bar:not(.is-open) .skin, #hint-bar:not(.is-open) .hint-keys { display: none; }
+.hint-toggle {
+  flex: none; display: inline-flex; align-items: center; gap: 0.35rem; height: 2.3rem; padding: 0 0.7rem; cursor: pointer;
+  font-family: var(--display); font-size: 1.05rem; color: var(--ink);
+  background: var(--cream); border: var(--line) solid var(--ink); border-radius: var(--r-chip); box-shadow: inset 0 -0.2rem 0 var(--cream-dark), var(--sh-1);
+}
+.hint-toggle .i { font-size: 1rem; transition: transform 0.2s; }
+#hint-bar:not(.is-open) .hint-toggle .i { transform: scaleX(-1); }
+.hint-keys { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0; padding: 0; list-style: none; }
+.hint-keys li { display: flex; align-items: center; gap: 0.25rem; font-size: 0.9rem; color: var(--paper); font-weight: 900; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.hint-keys .or { margin: 0 0.1rem; }
+kbd {
+  display: inline-grid; place-items: center; min-width: 1.7rem; height: 1.7rem; padding: 0 0.35rem;
+  font-family: var(--display); font-size: 0.85rem; color: var(--ink); -webkit-text-stroke: 0;
+  background: var(--cream); border: var(--line) solid var(--ink); border-radius: 0.35rem 0.3rem 0.4rem 0.3rem;
+  box-shadow: inset 0 -0.18rem 0 var(--cream-dark), var(--sh-1);
+}
+
+/* ---------- A13. Full screens (pause, defeat, victory) -------------------------- */
+.screen { position: fixed; inset: 0; z-index: 50; display: none; place-items: center; padding: 1.5rem; overflow: auto; background: rgba(26, 16, 8, 0.6); }
+.screen.is-open { display: grid; }
+.board {
+  --pk: var(--wood); --pk-grain: var(--wood-grain); --pk-in: var(--cream); --drop: 9px;
+  position: relative; padding: 2.3rem 2.4rem 2.2rem; text-align: center;
+  animation: drop 0.42s var(--bounce) both;
+}
+@keyframes drop { 0% { transform: translateY(-3rem) rotate(-3deg) scale(0.9); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.board-sign {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  position: absolute; left: 50%; top: -1.8rem; width: 15rem; height: 3.8rem; margin-left: -7.5rem;
+  display: grid; place-items: center; transform: rotate(-2deg);
+}
+.board-sign h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 2rem; line-height: 1; }
+.menu { width: 20rem; padding-top: 3rem; }
+.menu-list { display: flex; flex-direction: column; gap: 0.85rem; }
+.menu-list .btn { width: 100%; justify-content: flex-start; padding-left: 0.9rem; font-size: 1.55rem; }
+.menu-list .btn .i { font-size: 1.25em; }
+.sound-state { margin-left: auto; font-size: 0.85em; }
+#menu-sound .i-off { display: none; }
+#menu-sound.is-muted .i-on { display: none; }
+#menu-sound.is-muted .i-off { display: inline-block; }
+#menu-sound.is-muted { --bg: var(--stone); --lip: var(--stone-dark); --hi: #ddd4be; }
+
+.endgame { width: 35rem; padding: 3.4rem 3rem 2.4rem; }
+#victory-screen .endgame { padding-top: 4.4rem; }
+.end-title { margin: 0; position: absolute; left: 0; right: 0; top: -2.5rem; font-family: var(--display); font-weight: 400; font-size: 4.1rem; line-height: 1; --ol: var(--ol-heavy); text-shadow: var(--sh-3); }
+.end-sub { margin: 0.3rem auto 1.1rem; max-width: 26rem; font-size: 1.05rem; line-height: 1.4; color: #5a3b22; }
+.end-stats { display: flex; justify-content: center; gap: 0.7rem; margin: 0; }
+.stat {
+  flex: 1; padding: 0.55rem 0.4rem 0.6rem; margin: 0;
+  background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); box-shadow: inset 0 -0.25rem 0 var(--cream-dark), var(--sh-1);
+}
+.stat:nth-child(2) { transform: rotate(-1.5deg); } .stat:nth-child(3) { transform: rotate(1.2deg); }
+.stat dt { display: flex; align-items: center; justify-content: center; gap: 0.3rem; font-weight: 900; font-size: 0.85rem; color: #5a3b22; }
+.stat dt .i { font-size: 1.15rem; }
+.stat dd { margin: 0.15rem 0 0; font-family: var(--display); font-size: 2.2rem; line-height: 1; }
+.end-actions { display: flex; justify-content: center; gap: 0.9rem; margin-top: 1.4rem; }
+.end-actions .btn { font-size: 1.7rem; min-width: 10.5rem; }
+.end-note { margin: 0.9rem 0 0; font-size: 0.9rem; color: #5a3b22; }
+/* defeat: claw marks scratched into the frame */
+.claws { position: absolute; right: -0.9rem; top: 0.5rem; width: 4.4rem; height: 4.8rem; z-index: 2; pointer-events: none; }
+#defeat-screen .end-title { color: var(--paper); }
+#defeat-screen .board { --pk: var(--wood-dark); --pk-grain: #6e421d; }
+/* victory: pennant string across the top */
+.bunting { position: absolute; left: 1.4rem; right: 1.4rem; top: 1.25rem; height: 2.4rem; width: calc(100% - 2.8rem); z-index: 2; pointer-events: none; overflow: visible; }
+#victory-screen .end-title { color: var(--gold); }
+
+/* ---------- A14. Title + legal gate (ids/classes match legal-gate.html JS) ------ */
+#lg-root { position: fixed; inset: 0; z-index: 1000; display: flex; overflow: auto; padding: 6.8rem 1rem 1.5rem; background: rgba(12, 22, 14, 0.62); font-family: var(--body); font-weight: 800; color: var(--ink); }
+#lg-root[hidden] { display: none; }
+.lg-card {
+  --pk: var(--wood); --pk-grain: var(--wood-grain); --pk-in: var(--cream); --drop: 9px;
+  position: relative; margin: auto; width: min(31rem, 100%); padding: 3rem 3.1rem 2.6rem; text-align: center;
+  animation: drop 0.45s var(--bounce) both;
+}
+.lg-pom { position: absolute; left: 50%; top: -6.6rem; width: 9.4rem; height: 9.4rem; margin-left: -4.7rem; filter: drop-shadow(0 4px 0 var(--ink)); animation: bob 2.6s ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-0.35rem) rotate(2deg); } }
+.lg-outlined { color: var(--paper); -webkit-text-stroke: var(--ol-heavy) var(--ink); paint-order: stroke fill; text-shadow: var(--sh-3); }
+.lg-title { margin: 0.2rem 0 0; font-family: var(--display); font-weight: 400; font-size: 4.6rem; line-height: 0.92; letter-spacing: 0.01em; }
+.lg-sub {
+  --pk: var(--lime); --pk-grain: var(--lime-dark);
+  display: inline-block; margin-top: 0.55rem; padding: 0.35rem 1.2rem 0.5rem; transform: rotate(-2.5deg);
+  font-family: var(--display); font-size: 1.6rem; line-height: 1; color: var(--paper); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill;
+}
+.lg-tag { margin: 0.9rem 0 0; font-size: 1.05rem; color: #5a3b22; }
+.lg-agree { margin-top: 1.1rem; padding: 0.8rem 0.9rem; text-align: left; background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); box-shadow: inset 0 -0.25rem 0 var(--cream-dark); transform: rotate(-0.6deg); }
+.lg-check-row { display: flex; align-items: flex-start; gap: 0.75rem; font-size: 1rem; line-height: 1.55; cursor: pointer; }
+.lg-check-input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; }
+.lg-box {
+  flex: none; position: relative; width: 2.3rem; height: 2.3rem; margin-top: 0.1rem;
+  background: var(--cream); border: var(--line) solid var(--ink); border-radius: var(--r-chip);
+  box-shadow: inset 0 -0.2rem 0 var(--cream-dark), var(--sh-1); transition: transform 0.08s var(--bounce);
+}
+.lg-box svg { position: absolute; inset: -0.2rem; width: calc(100% + 0.4rem); height: calc(100% + 0.4rem); opacity: 0; transform: scale(0.4) rotate(-20deg); transition: transform 0.18s var(--bounce), opacity 0.1s; }
+.lg-check-input:checked + .lg-box { background: var(--lime); box-shadow: inset 0 -0.2rem 0 var(--lime-dark), var(--sh-1); }
+.lg-check-input:checked + .lg-box svg { opacity: 1; transform: none; }
+.lg-check-row:active .lg-box { transform: translateY(2px) scale(1.05, 0.92); }
+.lg-check-input:focus-visible + .lg-box { outline: 4px solid var(--gold); outline-offset: 3px; }
+.lg-link {
+  display: inline; padding: 0 0.1rem; margin: 0; cursor: pointer; font: inherit; font-weight: 900; color: var(--ink); background: none; border: 0;
+  text-decoration: underline; text-decoration-color: var(--orange); text-decoration-thickness: 3px; text-underline-offset: 3px;
+}
+.lg-link:hover { background: var(--gold); border-radius: 0.25rem; }
+.lg-link:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; background: var(--gold); border-radius: 0.25rem; }
+.lg-btn { font-family: var(--display); font-weight: 400; }
+.lg-start { width: 100%; margin-top: 1.3rem; font-size: 2.4rem; padding: 0.4rem 1rem 0.55rem; }
+.lg-start[aria-disabled="true"]:hover, .lg-start[aria-disabled="true"]:active { transform: none; }
+.lg-hint { margin: 0.8rem 0 0; min-height: 1.2em; font-size: 0.95rem; color: #5a3b22; }
+.lg-start.lg-pop { animation: bump 0.32s var(--bounce); }
+.lg-modal-wrap { position: fixed; inset: 0; z-index: 1; display: flex; overflow: auto; padding: 1rem; background: rgba(26, 16, 8, 0.6); }
+.lg-modal-wrap[hidden] { display: none; }
+.lg-modal {
+  --pk: var(--wood); --pk-grain: var(--wood-grain);
+  margin: auto; width: min(40rem, 100%); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-4);
+  animation: drop 0.3s var(--bounce) both;
+}
+.lg-modal:focus { outline: none; }
+.lg-modal-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+  padding: 0.7rem 0.8rem 0.75rem 1.3rem; background: var(--wood); border-bottom: var(--line) solid var(--ink);
+  box-shadow: inset 0 3px 0 var(--wood-light);
+}
+.lg-modal-title { margin: 0; font-family: var(--display); font-weight: 400; font-size: 1.9rem; line-height: 1.1; color: var(--paper); -webkit-text-stroke: var(--ol) var(--ink); paint-order: stroke fill; text-shadow: var(--sh-1); }
+.lg-close { flex: none; }
+.lg-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 1.1rem 1.5rem 0.4rem; font-weight: 700; font-size: 1.02rem; line-height: 1.6; text-align: left; user-select: text; -webkit-user-select: text; }
+.lg-modal-body:focus-visible { outline: 4px solid var(--gold); outline-offset: -6px; }
+.lg-modal-body p { margin: 0 0 0.9rem; max-width: 62ch; }
+.lg-modal-body .lg-version { display: inline-block; padding: 0.15rem 0.7rem 0.2rem; font-weight: 900; font-size: 0.85rem; background: var(--gold); border: var(--line) solid var(--ink); border-radius: var(--r-chip); }
+.lg-modal-foot { flex: none; padding: 0.6rem 1.5rem 1.1rem; text-align: center; border-top: var(--line) dashed var(--cream-dark); }
+.lg-done { font-size: 1.6rem; min-width: 9rem; }
+
+/* ---------- A15. Small windows --------------------------------------------------- */
+@media (max-width: 860px) {
+  html { font-size: 10.5px; }
+  #hint-bar .hint-keys { display: none; }
+  #hint-bar .skin { display: none; }
+  .tip { right: 18.6rem; }
+}
+@media (max-height: 560px) {
+  #upgrade-panel { top: 8.2rem; }
+  .endgame .end-title { font-size: 3.2rem; }
+}
+
+/* ---------- A16. Reduced motion: no bounces, bobs, slides or pulses ------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  #hud-lives.is-low { animation: none; }
+  #hud-lives.is-low .res-num { text-decoration: underline 3px var(--paper); }
+}
+
+/* ===================== DEMO ONLY: jungle backdrop ===================== */
+#stage { position: fixed; inset: 0; background: #14241a url("../tests/shots/07_overview.png") 26% 33% / 200% auto no-repeat; }
+#stage::after { content: ""; position: absolute; inset: 0; background: rgba(8, 18, 10, 0.42); }
+.pops-demo { position: absolute; inset: 0; }
+.icon-sheet { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; background: rgba(26, 16, 8, 0.6); }
+.icon-sheet.is-open { display: grid; }
+.icon-grid { display: grid; grid-template-columns: repeat(8, 6.2rem); gap: 0.7rem; margin-top: 0.4rem; }
+.icon-cell { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; padding: 0.55rem 0.2rem 0.45rem; background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); font-size: 0.75rem; font-weight: 900; }
+.icon-cell .i { font-size: 3rem; }
+.icon-cell.dark { background: var(--wood); color: var(--paper); }
+/* =================================================================== */
+</style>
+</head>
+<body>
+
+<!-- ##########################################################################
+     (C) SVG SPRITE: icons + panel skins. Paste once, right after <body>.
+     Hidden with width/height 0 (not display:none) so <pattern>s still work.
+     Glyph icons use currentColor for their fill with a fixed ink outline.
+     Panel skins read --pk / --pk-grain / --pk-in from the element using them.
+     All drawn by hand for this game; no third-party icons.
+     ########################################################################## -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- Leaf silhouettes for the shop board (flat repeat pattern) -->
+    <pattern id="pat-leaf" width="84" height="84" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+      <path d="M8 40 C8 22 22 10 40 8 C36 26 26 38 8 40 Z M8 40 L32 16" style="fill:var(--sky-leaf);stroke:var(--sky-leaf)" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M62 80 C48 74 46 58 54 46 C68 54 72 68 62 80 Z" style="fill:var(--sky-leaf)"/>
+      <circle cx="58" cy="18" r="2.4" style="fill:var(--sky-leaf)"/>
+    </pattern>
+  </defs>
+
+  <!-- ===== Panel skins (stretch to fit; outlines stay 3px) ===== -->
+  <symbol id="skin-plank" viewBox="0 0 300 100" preserveAspectRatio="none">
+    <path d="M6,15 Q5,6 15,5.5 L118,7.5 L192,3.5 L285,6 Q295,6 295,16 L296.5,52 L294,85 Q294,95 284,95 L182,96.5 L94,94 L15,96 Q5,96 5,86 L3.5,50 Z"
+          style="fill:var(--pk,#c98a4b);stroke:#2a1a10;stroke-width:3;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>
+    <path d="M22,30 C80,25 140,34 200,28 S268,27 280,31 M18,66 C70,70 122,60 170,66 S250,70 279,63 M216,48 C222,43 238,43 244,48 C238,53 222,53 216,48 Z M62,83 L96,80"
+          style="fill:none;stroke:var(--pk-grain,#a86c33);stroke-width:2;stroke-linecap:round" vector-effect="non-scaling-stroke"/>
+  </symbol>
+
+  <symbol id="skin-board" viewBox="0 0 200 300" preserveAspectRatio="none">
+    <path d="M8,16 Q7,6 17,6 L72,8.5 L140,4.5 L185,7 Q195,7 195,17 L196.5,112 L193,206 L195,284 Q195,294 185,294 L118,296 L58,293 L15,295 Q5,295 5,285 L7,190 L4.5,98 Z"
+          style="fill:var(--pk,#3fb6e8);stroke:#2a1a10;stroke-width:3;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>
+  </symbol>
+
+  <symbol id="skin-frame" viewBox="0 0 200 300" preserveAspectRatio="none">
+    <path d="M8,16 Q7,6 17,6 L72,8.5 L140,4.5 L185,7 Q195,7 195,17 L196.5,112 L193,206 L195,284 Q195,294 185,294 L118,296 L58,293 L15,295 Q5,295 5,285 L7,190 L4.5,98 Z"
+          style="fill:var(--pk,#c98a4b);stroke:#2a1a10;stroke-width:3;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>
+    <path d="M30,12 C60,10.5 100,13.5 150,11.5 M60,289.5 C100,287.5 140,290.5 172,288.5 M10.5,50 C9.5,100 12,150 10.5,200 M190,80 C191.5,140 188.5,190 190,250"
+          style="fill:none;stroke:var(--pk-grain,#a86c33);stroke-width:2;stroke-linecap:round" vector-effect="non-scaling-stroke"/>
+    <path d="M17,21 L100,19 L184,20.5 L185.5,150 L183.5,280 L100,282.5 L18,281 L16,150 Z"
+          style="fill:var(--pk-in,#f6e3b4);stroke:#2a1a10;stroke-width:3;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>
+  </symbol>
+
+  <symbol id="skin-frame-wide" viewBox="0 0 300 200" preserveAspectRatio="none">
+    <path d="M8,15 Q7,6 16,6 L110,8 L210,4.5 L285,7 Q294,7 294,16 L296,100 L294,186 Q294,195 285,195 L180,196.5 L80,194 L15,195.5 Q6,195.5 6,186 L4.5,96 Z"
+          style="fill:var(--pk,#c98a4b);stroke:#2a1a10;stroke-width:3;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>
+    <path d="M40,12 C100,10.5 160,13.5 240,11.5 M60,189.5 C130,188 200,191 262,189 M11,50 C10,90 12.5,130 11,160 M289.5,60 C291,100 288.5,140 290,170"
+          style="fill:none;stroke:var(--pk-grain,#a86c33);stroke-width:2;stroke-linecap:round" vector-effect="non-scaling-stroke"/>
+    <path d="M18,19.5 L150,17.5 L283,20 L284.5,100 L283,182 L150,184 L18,182.5 L16.5,100 Z"
+          style="fill:var(--pk-in,#f6e3b4);stroke:#2a1a10;stroke-width:3;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>
+  </symbol>
+
+  <!-- Round token: wooden rim + coloured face (the Play button) -->
+  <symbol id="skin-token" viewBox="0 0 100 100">
+    <path d="M93.9,39.8 Q95.4,50.0 92.9,59.7 Q90.4,69.5 84.7,77.9 Q79.0,86.3 69.5,89.9 Q59.9,93.5 49.8,94.2 Q39.7,95.0 30.7,90.3 Q21.6,85.6 15.7,77.5 Q9.8,69.3 6.9,59.7 Q4.0,50.0 6.9,40.3 Q9.9,30.7 15.7,22.4 Q21.5,14.2 30.8,10.3 Q40.1,6.5 50.0,6.5 Q59.9,6.4 69.2,10.3 Q78.5,14.2 85.5,21.9 Q92.4,29.6 93.9,39.8Z"
+          style="fill:var(--pk,#c98a4b);stroke:#2a1a10;stroke-width:3.5"/>
+    <path d="M20,30 C26,20 36,14 46,12.5 M78,78 C70,86 60,89 52,89.5" style="fill:none;stroke:var(--pk-grain,#a86c33);stroke-width:2.5;stroke-linecap:round"/>
+    <path d="M82.7,41.2 Q85.1,50.0 82.8,58.8 Q80.6,67.7 74.4,74.6 Q68.2,81.4 59.1,84.3 Q50.0,87.1 41.0,84.2 Q31.9,81.3 25.5,74.6 Q19.0,67.9 15.9,58.9 Q12.9,50.0 16.3,41.3 Q19.8,32.5 25.7,25.3 Q31.6,18.1 40.8,16.3 Q50.0,14.5 58.8,17.0 Q67.6,19.6 74.0,26.0 Q80.4,32.5 82.7,41.2Z"
+          style="fill:var(--face-lip,#5f9f2d);stroke:#2a1a10;stroke-width:3.5"/>
+    <path d="M80.5,44 Q82,50 80.6,56.5 Q78.4,65 72.4,71.6 Q66.2,78 57.6,80.4 Q50,82.5 42,80.2 Q33.4,77.6 27.3,71.3 Q21.3,65 18.4,56.6 Q16.6,50 18.7,42.6 Q22,34 27.6,27.6 Q33.3,21 41.6,19.3 Q50,17.6 58.2,20 Q66.6,22.6 72.4,28.3 Q78.3,34.6 80.5,44Z"
+          style="fill:var(--face,#8fd14f)"/>
+  </symbol>
+
+  <!-- Defeat: three claw scratches -->
+  <symbol id="art-claws" viewBox="0 0 65 70">
+    <path d="M12,4 C18,22 22,40 20,64 C16,44 10,26 4,10 Z M30,2 C36,22 40,42 37,68 C33,46 27,26 21,8 Z M48,6 C54,24 58,42 55,62 C51,44 45,28 39,12 Z"
+          fill="#2a1a10" stroke="#2a1a10" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M12,9 C16,22 19,36 19,52 M30,8 C34,24 37,40 36,58 M47,12 C51,26 54,40 54,54" fill="none" stroke="#5a3b22" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- Victory: pennant string -->
+  <symbol id="art-bunting" viewBox="0 0 400 40" preserveAspectRatio="none">
+    <path d="M0,6 Q200,22 400,6" fill="none" stroke="#2a1a10" stroke-width="3" vector-effect="non-scaling-stroke"/>
+    <g stroke="#2a1a10" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke">
+      <path d="M20,8 L44,10.5 L31,34 Z" fill="#8fd14f"/><path d="M60,12 L84,14 L71,37 Z" fill="#ff9a2e"/>
+      <path d="M100,14.5 L124,16 L111,39 Z" fill="#ffd23f"/><path d="M140,16 L164,16.8 L151,40 Z" fill="#3fb6e8"/>
+      <path d="M182,16.9 L206,16.9 L194,40 Z" fill="#e8483b"/><path d="M224,16.8 L248,16 L237,40 Z" fill="#8fd14f"/>
+      <path d="M264,16 L288,14.5 L277,39 Z" fill="#ff9a2e"/><path d="M304,14 L328,12 L317,37 Z" fill="#ffd23f"/>
+      <path d="M344,11 L368,8.5 L357,34 Z" fill="#3fb6e8"/>
+    </g>
+  </symbol>
+
+  <!-- ===== Icons (viewBox 32x32) ===== -->
+  <symbol id="icon-coin" viewBox="0 0 32 32">
+    <path d="M30.0,16.0 L28.9,18.0 L29.3,20.3 L27.7,21.9 L27.3,24.2 L25.3,25.3 L24.2,27.3 L21.9,27.7 L20.3,29.3 L18.0,28.9 L16.0,30.0 L14.0,28.9 L11.7,29.3 L10.1,27.7 L7.8,27.3 L6.7,25.3 L4.7,24.2 L4.3,21.9 L2.7,20.3 L3.1,18.0 L2.0,16.0 L3.1,14.0 L2.7,11.7 L4.3,10.1 L4.7,7.8 L6.7,6.7 L7.8,4.7 L10.1,4.3 L11.7,2.7 L14.0,3.1 L16.0,2.0 L18.0,3.1 L20.3,2.7 L21.9,4.3 L24.2,4.7 L25.3,6.7 L27.3,7.8 L27.7,10.1 L29.3,11.7 L28.9,14.0Z" fill="#ffd23f" stroke="#2a1a10" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="16" cy="16" r="9.2" fill="none" stroke="#d99f19" stroke-width="2"/>
+    <g fill="#d99f19"><ellipse cx="16" cy="18.4" rx="3.6" ry="3"/><circle cx="11.6" cy="14.4" r="1.6"/><circle cx="14.4" cy="11.8" r="1.6"/><circle cx="17.6" cy="11.8" r="1.6"/><circle cx="20.4" cy="14.4" r="1.6"/></g>
+  </symbol>
+  <symbol id="icon-kennel" viewBox="0 0 32 32">
+    <path d="M5,15 L5,28 L27,28 L27,15 Z" fill="#c98a4b" stroke="#2a1a10" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M8.5,19 L13,19 M19,22.5 L24,22.5" stroke="#a86c33" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M11.5,28 L11.5,22 Q11.5,17.5 16,17.5 Q20.5,17.5 20.5,22 L20.5,28 Z" fill="#2a1a10"/>
+    <path d="M2,16.5 L16,4 L30,16.5 L27,18.5 L16,8.8 L5,18.5 Z" fill="#e8483b" stroke="#2a1a10" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M12.6,25.2 L19.4,25.2" stroke="#ffd23f" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-paw" viewBox="0 0 32 32">
+    <g fill="currentColor" stroke="#2a1a10" stroke-width="2" paint-order="stroke">
+      <path d="M16,15.5 C21,15.5 25,20.5 24,24.5 C23,28 19.5,27 16,27 C12.5,27 9,28 8,24.5 C7,20.5 11,15.5 16,15.5 Z"/>
+      <ellipse cx="7" cy="13" rx="3" ry="3.8" transform="rotate(-20 7 13)"/><ellipse cx="12.2" cy="7.6" rx="3" ry="3.9"/>
+      <ellipse cx="19.8" cy="7.6" rx="3" ry="3.9"/><ellipse cx="25" cy="13" rx="3" ry="3.8" transform="rotate(20 25 13)"/>
+    </g>
+  </symbol>
+  <symbol id="icon-play" viewBox="0 0 32 32">
+    <path d="M9,5.5 Q9,3.2 11.2,4.4 L27,13.8 Q29,15 27,16.2 L11.2,26.6 Q9,27.8 9,25.4 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-fast-forward" viewBox="0 0 32 32">
+    <path d="M3,7 Q3,5 4.8,6 L15,13.6 Q16.6,15 15,16.4 L4.8,24 Q3,25 3,23 Z M15.5,7 Q15.5,5 17.3,6 L27.5,13.6 Q29.1,15 27.5,16.4 L17.3,24 Q15.5,25 15.5,23 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-pause" viewBox="0 0 32 32">
+    <path d="M7.5,6 Q7.5,4.5 9,4.5 L12.5,4.5 Q14,4.5 14,6 L14,26 Q14,27.5 12.5,27.5 L9,27.5 Q7.5,27.5 7.5,26 Z M18,6 Q18,4.5 19.5,4.5 L23,4.5 Q24.5,4.5 24.5,6 L24.5,26 Q24.5,27.5 23,27.5 L19.5,27.5 Q18,27.5 18,26 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-sound-on" viewBox="0 0 32 32">
+    <path d="M3.5,12 L9,12 L16,5.5 L16,26.5 L9,20 L3.5,20 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M20.5,11 Q23.5,16 20.5,21 M24.5,7.5 Q30,16 24.5,24.5" fill="none" stroke="#2a1a10" stroke-width="6" stroke-linecap="round"/>
+    <path d="M20.5,11 Q23.5,16 20.5,21 M24.5,7.5 Q30,16 24.5,24.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-sound-off" viewBox="0 0 32 32">
+    <path d="M3.5,12 L9,12 L16,5.5 L16,26.5 L9,20 L3.5,20 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M20.5,11.5 L28.5,20.5 M28.5,11.5 L20.5,20.5" stroke="#2a1a10" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M20.5,11.5 L28.5,20.5 M28.5,11.5 L20.5,20.5" stroke="#e8483b" stroke-width="2.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-settings" viewBox="0 0 32 32">
+    <path d="M5,8 L27,8 M5,16 L27,16 M5,24 L27,24" stroke="#2a1a10" stroke-width="6" stroke-linecap="round"/>
+    <path d="M5,8 L27,8 M5,16 L27,16 M5,24 L27,24" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    <g fill="currentColor" stroke="#2a1a10" stroke-width="2.4"><circle cx="20" cy="8" r="3.4"/><circle cx="11" cy="16" r="3.4"/><circle cx="22.5" cy="24" r="3.4"/></g>
+  </symbol>
+  <symbol id="icon-close" viewBox="0 0 32 32">
+    <path d="M8,8 L24,24 M24,8 L8,24" stroke="#2a1a10" stroke-width="9" stroke-linecap="round"/>
+    <path d="M8,8 L24,24 M24,8 L8,24" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-arrow-left" viewBox="0 0 32 32">
+    <path d="M4,16 L15,5.5 L15,11.5 L27,11.5 Q28.5,11.5 28.5,13 L28.5,19 Q28.5,20.5 27,20.5 L15,20.5 L15,26.5 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-arrow-right" viewBox="0 0 32 32">
+    <path d="M28,16 L17,5.5 L17,11.5 L5,11.5 Q3.5,11.5 3.5,13 L3.5,19 Q3.5,20.5 5,20.5 L17,20.5 L17,26.5 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-upgrade" viewBox="0 0 32 32">
+    <path d="M16,3 L28,15 L21,15 L21,27.5 Q21,29 19.5,29 L12.5,29 Q11,29 11,27.5 L11,15 L4,15 Z" fill="#8fd14f" stroke="#2a1a10" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M14,18 L14,25" stroke="#b4e581" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-sell" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="13.5" fill="#ffd23f" stroke="#2a1a10" stroke-width="2.4"/>
+    <circle cx="16" cy="16" r="9" fill="none" stroke="#d99f19" stroke-width="2"/>
+    <rect x="8" y="13" width="16" height="6" rx="2" fill="#e8483b" stroke="#2a1a10" stroke-width="2.2"/>
+  </symbol>
+  <symbol id="icon-eye" viewBox="0 0 32 32">
+    <path d="M2.5,16 Q16,3 29.5,16 Q16,29 2.5,16 Z" fill="#fffaf0" stroke="#2a1a10" stroke-width="2.4" stroke-linejoin="round"/>
+    <circle cx="16" cy="16" r="6" fill="currentColor" stroke="#2a1a10" stroke-width="2.2"/>
+    <circle cx="16" cy="16" r="2.6" fill="#2a1a10"/><circle cx="18" cy="13.8" r="1.2" fill="#fffaf0"/>
+  </symbol>
+  <symbol id="icon-lock" viewBox="0 0 32 32">
+    <path d="M10,14 L10,10 Q10,4 16,4 Q22,4 22,10 L22,14" fill="none" stroke="#2a1a10" stroke-width="6.5"/>
+    <path d="M10,14 L10,10 Q10,4 16,4 Q22,4 22,10 L22,14" fill="none" stroke="#a2967c" stroke-width="2.6"/>
+    <path d="M6,15 Q6,13 8,13 L24,13 Q26,13 26,15 L26,27 Q26,29 24,29 L8,29 Q6,29 6,27 Z" fill="#ffd23f" stroke="#2a1a10" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M16,19 L16,23.5" stroke="#2a1a10" stroke-width="3" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-check" viewBox="0 0 32 32">
+    <path d="M6,16.5 L13,23.5 L26.5,8.5" fill="none" stroke="#2a1a10" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M6,16.5 L13,23.5 L26.5,8.5" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+
+  <symbol id="icon-restart" viewBox="0 0 32 32">
+    <path d="M25.5,17 A9.5,9.5 0 1 1 20.5,8.6" fill="none" stroke="#2a1a10" stroke-width="8.5" stroke-linecap="round"/>
+    <path d="M25.5,17 A9.5,9.5 0 1 1 20.5,8.6" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M17.5,3 L27,6.5 L20.5,14 Z" fill="currentColor" stroke="#2a1a10" stroke-width="2.4" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-pom" viewBox="0 0 32 32">
+    <g stroke="#2a1a10" stroke-width="2" stroke-linejoin="round">
+      <path d="M5,15 L6,3 L14,9 Z M27,15 L26,3 L18,9 Z" fill="#e8943a"/>
+      <path d="M16,6.5 C22,6.5 27,10 27.5,15 C30,17 29.5,22 27,23.5 C26,28 21,30 16,30 C11,30 6,28 5,23.5 C2.5,22 2,17 4.5,15 C5,10 10,6.5 16,6.5 Z" fill="#e8943a"/>
+    </g>
+    <ellipse cx="16" cy="23" rx="6" ry="4.6" fill="#f6dcae"/>
+    <circle cx="11.5" cy="17" r="1.9" fill="#2a1a10"/><circle cx="20.5" cy="17" r="1.9" fill="#2a1a10"/>
+    <ellipse cx="16" cy="20.6" rx="2" ry="1.5" fill="#2a1a10"/>
+  </symbol>
+
+  <!-- Cats (heads, front view) -->
+  <symbol id="icon-cat-tabby" viewBox="0 0 32 32">
+    <g stroke="#2a1a10" stroke-width="2" stroke-linejoin="round">
+      <path d="M5,14 L6,3.5 L13,9 Z M27,14 L26,3.5 L19,9 Z" fill="#9a6a3a"/>
+      <ellipse cx="16" cy="18" rx="12" ry="10.5" fill="#9a6a3a"/>
+    </g>
+    <path d="M16,8 L16,12.5 M12,9 L13,12.5 M20,9 L19,12.5" stroke="#4a2f18" stroke-width="2" stroke-linecap="round"/>
+    <path d="M4.5,18 L8,18.5 M27.5,18 L24,18.5" stroke="#4a2f18" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="16" cy="23" rx="5.5" ry="4" fill="#d8b98a"/>
+    <circle cx="11.5" cy="16.5" r="1.9" fill="#2a1a10"/><circle cx="20.5" cy="16.5" r="1.9" fill="#2a1a10"/>
+    <path d="M14.5,21 L17.5,21 L16,22.6 Z" fill="#e8483b" stroke="#2a1a10" stroke-width="1" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-cat-zoom" viewBox="0 0 32 32">
+    <path d="M1.5,13 L6,13 M1,18 L5,18 M2,23 L6.5,23" stroke="#2a1a10" stroke-width="2.4" stroke-linecap="round"/>
+    <g stroke="#2a1a10" stroke-width="2" stroke-linejoin="round">
+      <path d="M10,12 L7,4 L16,8.5 Z M28,13 L30,4.5 L22,8.5 Z" fill="#c4c8c4"/>
+      <path d="M9,17 Q10,8 19,8 Q29,8 29,17 Q28,27 19,27.5 Q10,27 9,17 Z" fill="#c4c8c4"/>
+    </g>
+    <ellipse cx="20" cy="22.5" rx="5" ry="3.6" fill="#eceee9"/>
+    <path d="M13.5,15.5 L17.5,15 M22.5,15 L26.5,15.5" stroke="#2a1a10" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M18.6,20.4 L21.4,20.4 L20,21.8 Z" fill="#e8483b" stroke="#2a1a10" stroke-width="1" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-cat-chonk" viewBox="0 0 32 32">
+    <g stroke="#2a1a10" stroke-width="2" stroke-linejoin="round">
+      <path d="M6,12 L7.5,5 L12.5,9 Z M26,12 L24.5,5 L19.5,9 Z" fill="#ee8a2e"/>
+      <path d="M2,19 Q2,8 16,8 Q30,8 30,19 Q30,29 16,29 Q2,29 2,19 Z" fill="#ee8a2e"/>
+    </g>
+    <path d="M12,10 L13,13 M16,9.5 L16,13 M20,10 L19,13" stroke="#c4621c" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="16" cy="23.5" rx="7" ry="4.2" fill="#ffd9a0"/>
+    <path d="M9,17.5 Q11,15.5 13,17.5 M19,17.5 Q21,15.5 23,17.5" fill="none" stroke="#2a1a10" stroke-width="2" stroke-linecap="round"/>
+    <path d="M14.5,21.5 L17.5,21.5 L16,23 Z" fill="#e8483b" stroke="#2a1a10" stroke-width="1" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-cat-shadow" viewBox="0 0 32 32">
+    <g stroke="#2a1a10" stroke-width="2" stroke-linejoin="round">
+      <path d="M5,14 L5.5,3 L13,9 Z M27,14 L26.5,3 L19,9 Z" fill="#3a3633"/>
+      <ellipse cx="16" cy="18" rx="12" ry="10.5" fill="#3a3633"/>
+    </g>
+    <path d="M8.5,16 Q11.5,13 14,16 Q11.5,18 8.5,16 Z M23.5,16 Q20.5,13 18,16 Q20.5,18 23.5,16 Z" fill="#ffd23f" stroke="#2a1a10" stroke-width="1"/>
+    <path d="M11.3,14.6 L11.3,17.4 M20.7,14.6 L20.7,17.4" stroke="#2a1a10" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M13,23 Q16,25 19,23" fill="none" stroke="#1c1b1a" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-cat-lion" viewBox="0 0 32 32">
+    <path d="M16,1.5 L19.5,4.5 L24,3.5 L25.5,7.5 L29.5,9.5 L28.5,14 L30.5,17.5 L28,21 L28.5,25.5 L24.5,26.5 L22,30 L17.5,28.5 L16,30.5 L14.5,28.5 L10,30 L7.5,26.5 L3.5,25.5 L4,21 L1.5,17.5 L3.5,14 L2.5,9.5 L6.5,7.5 L8,3.5 L12.5,4.5 Z" fill="#b5651d" stroke="#2a1a10" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="16" cy="17" r="9" fill="#d0a560" stroke="#2a1a10" stroke-width="2"/>
+    <path d="M9.5,9.5 L12,4.5 L14,9 Z" fill="#ffd23f" stroke="#2a1a10" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M18,9 L20,4.5 L22.5,9.5 Z" fill="#ffd23f" stroke="#2a1a10" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M14,8.5 L16,3.5 L18,8.5 Z" fill="#ffd23f" stroke="#2a1a10" stroke-width="1.4" stroke-linejoin="round"/>
+    <ellipse cx="16" cy="21" rx="4.6" ry="3.4" fill="#ecd49a"/>
+    <path d="M10.5,15.5 L14,16.5 M21.5,15.5 L18,16.5" stroke="#2a1a10" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M14.6,19.2 L17.4,19.2 L16,20.6 Z" fill="#2a1a10"/>
+  </symbol>
+</svg>
+<!-- ########################### END (C) SVG SPRITE ########################### -->
+
+<!-- DEMO ONLY: darkened jungle screenshot standing in for the 3D map -->
+<div id="stage" aria-hidden="true"></div>
+
+
+<!-- ##########################################################################
+     (B) HTML: HUD + screens. Paste into <body>, above the game scripts.
+     ########################################################################## -->
+<div id="hud">
+
+  <!-- Top left: lives and gold -->
+  <div class="res-stack">
+    <div id="hud-lives" class="res skinned" role="status" aria-label="Lives">
+      <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+      <svg class="res-badge" aria-hidden="true"><use href="#icon-kennel"/></svg>
+      <span class="res-num ol" id="hud-lives-num">100</span>
+    </div>
+    <div id="hud-gold" class="res skinned" role="status" aria-label="Gold">
+      <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+      <svg class="res-badge" aria-hidden="true"><use href="#icon-coin"/></svg>
+      <span class="res-num ol" id="hud-gold-num">650</span>
+    </div>
+  </div>
+
+  <!-- Top right: pause, mute, hanging round sign -->
+  <div class="top-right">
+    <div class="top-btns">
+      <button type="button" id="btn-pause" class="ibtn" aria-label="Pause" aria-pressed="false">
+        <svg class="i" aria-hidden="true"><use href="#icon-pause"/></svg>
+      </button>
+      <button type="button" id="btn-mute" class="ibtn" aria-label="Mute sound" aria-pressed="false">
+        <svg class="i i-on" aria-hidden="true"><use href="#icon-sound-on"/></svg>
+        <svg class="i i-off" aria-hidden="true"><use href="#icon-sound-off"/></svg>
+      </button>
+    </div>
+    <div id="hud-round" class="round-sign skinned" role="status" aria-label="Round">
+      <span class="rope rope--l"></span><span class="rope rope--r"></span>
+      <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+      <span class="nail nail--tl"></span><span class="nail nail--tr"></span>
+      <span class="round-label">Round</span>
+      <span class="round-num ol"><span id="hud-round-num">1</span><small>/<span id="hud-round-max">30</span></small></span>
+    </div>
+  </div>
+
+  <!-- Right: tower shop (collapsible) -->
+  <aside id="shop" class="is-open" aria-label="Tower shop">
+    <button type="button" id="shop-toggle" class="shop-tab" aria-expanded="true" aria-controls="shop-body" aria-label="Hide tower shop">
+      <svg class="i" aria-hidden="true"><use href="#icon-arrow-right"/></svg>
+    </button>
+    <div class="shop-body skinned" id="shop-body">
+      <svg class="skin" aria-hidden="true"><use href="#skin-board"/></svg>
+      <svg class="leafs" aria-hidden="true"><rect width="100%" height="100%" fill="url(#pat-leaf)"/></svg>
+      <div class="shop-head skinned">
+        <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+        <span class="nail nail--tl" style="top:1.3rem"></span><span class="nail nail--tr" style="top:1.3rem"></span>
+        <h2 class="ol">Pom Kennel</h2>
+      </div>
+      <div id="shop-grid" class="shop-grid">
+        <button type="button" class="card" data-tower="barker" data-cost="200">
+          <span class="card-window"><span class="card-portrait" data-portrait="barker"></span><span class="card-plinth"></span></span>
+          <span class="card-name">Barker Pom</span>
+          <span class="card-price"><svg class="i" aria-hidden="true"><use href="#icon-coin"/></svg><span class="card-cost">200</span></span>
+          <span class="card-lock"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg>Round <span class="card-unlock">1</span></span>
+        </button>
+        <button type="button" class="card" data-tower="sniper" data-cost="350">
+          <span class="card-window"><span class="card-portrait" data-portrait="sniper"></span><span class="card-plinth"></span></span>
+          <span class="card-name">Fluff Sniper</span>
+          <span class="card-price"><svg class="i" aria-hidden="true"><use href="#icon-coin"/></svg><span class="card-cost">350</span></span>
+          <span class="card-lock"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg>Round <span class="card-unlock">1</span></span>
+        </button>
+        <button type="button" class="card" data-tower="zoomie" data-cost="300">
+          <span class="card-window"><span class="card-portrait" data-portrait="zoomie"></span><span class="card-plinth"></span></span>
+          <span class="card-name">Zoomie Pom</span>
+          <span class="card-price"><svg class="i" aria-hidden="true"><use href="#icon-coin"/></svg><span class="card-cost">300</span></span>
+          <span class="card-lock"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg>Round <span class="card-unlock">1</span></span>
+        </button>
+        <button type="button" class="card" data-tower="snow" data-cost="400">
+          <span class="card-window"><span class="card-portrait" data-portrait="snow"></span><span class="card-plinth"></span></span>
+          <span class="card-name">Snow Pom</span>
+          <span class="card-price"><svg class="i" aria-hidden="true"><use href="#icon-coin"/></svg><span class="card-cost">400</span></span>
+          <span class="card-lock"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg>Round <span class="card-unlock">1</span></span>
+        </button>
+        <button type="button" class="card card--wide" data-tower="alpha" data-cost="750">
+          <span class="card-window"><span class="card-portrait" data-portrait="alpha"></span><span class="card-plinth"></span></span>
+          <span class="card-info">
+            <span class="card-name">Alpha Pom</span>
+            <span class="card-price"><svg class="i" aria-hidden="true"><use href="#icon-coin"/></svg><span class="card-cost">750</span></span>
+            <span class="card-lock"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg>Round <span class="card-unlock">15</span></span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Shop tooltip (filled by JS with textContent; position set with style.top) -->
+  <div id="tower-tip" class="tip" role="tooltip">
+    <h3 class="tip-name" id="tip-name">Barker Pom</h3>
+    <p class="tip-role" id="tip-role">Barks rings of sound at the first cat in range.</p>
+    <dl class="tip-stats">
+      <dt>Range</dt><dd data-stat="range"><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i></dd>
+      <dt>Damage</dt><dd data-stat="damage"><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i></dd>
+      <dt>Speed</dt><dd data-stat="speed"><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i></dd>
+    </dl>
+    <span class="tip-tag" id="tip-tag" hidden><svg class="i" aria-hidden="true"><use href="#icon-eye"/></svg>Can see Shadow cats</span>
+  </div>
+
+  <!-- Left: upgrade panel for the selected tower -->
+  <aside id="upgrade-panel" class="skinned" aria-label="Selected tower">
+    <svg class="skin" aria-hidden="true"><use href="#skin-frame"/></svg>
+    <span class="nail nail--tl"></span><span class="nail nail--tr"></span><span class="nail nail--bl"></span><span class="nail nail--br"></span>
+    <button type="button" class="ibtn ibtn--red upg-close" id="upg-close" aria-label="Deselect tower">
+      <svg class="i" aria-hidden="true"><use href="#icon-close"/></svg>
+    </button>
+    <div class="upg-head">
+      <span class="upg-window"><span class="upg-portrait" id="upg-portrait" data-portrait="barker"></span><span class="card-plinth"></span></span>
+      <div>
+        <h2 class="upg-name" id="upg-name">Barker Pom</h2>
+        <p class="upg-stopped"><svg class="i" aria-hidden="true"><use href="#icon-paw"/></svg>Cats stopped: <b id="upg-stopped">37</b></p>
+      </div>
+    </div>
+
+    <section class="path" id="upg-path-0">
+      <h3 class="path-name">Louder Bark</h3>
+      <div class="tiers">
+        <span class="tier is-bought" title="Big Lungs"><svg class="i" aria-hidden="true"><use href="#icon-check"/></svg><span class="vh">Big Lungs, bought</span></span>
+        <button type="button" class="tier is-next" data-path="0">
+          <span class="tier-title">Echo Bark</span>
+          <span class="tier-price"><svg class="i" aria-hidden="true"><use href="#icon-upgrade"/></svg>$250</span>
+        </button>
+        <span class="tier is-locked"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg><span class="vh">Thunder Woof, locked</span></span>
+      </div>
+    </section>
+
+    <section class="path" id="upg-path-1">
+      <h3 class="path-name">Keen Nose</h3>
+      <div class="tiers">
+        <button type="button" class="tier is-next is-unaffordable" data-path="1" aria-disabled="true">
+          <span class="tier-title">Sniff Out</span>
+          <span class="tier-price"><svg class="i" aria-hidden="true"><use href="#icon-upgrade"/></svg>$450</span>
+        </button>
+        <span class="tier is-locked"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg><span class="vh">Long Ears, locked</span></span>
+        <span class="tier is-locked"><svg class="i" aria-hidden="true"><use href="#icon-lock"/></svg><span class="vh">Pack Howl, locked</span></span>
+      </div>
+    </section>
+
+    <div class="target-row">
+      <button type="button" class="ibtn" id="target-prev" aria-label="Previous target mode"><svg class="i" aria-hidden="true"><use href="#icon-arrow-left"/></svg></button>
+      <span class="target-val" aria-live="polite"><svg class="i" aria-hidden="true"><use href="#icon-eye"/></svg><span id="upg-target">First</span></span>
+      <button type="button" class="ibtn" id="target-next" aria-label="Next target mode"><svg class="i" aria-hidden="true"><use href="#icon-arrow-right"/></svg></button>
+    </div>
+    <button type="button" class="btn btn--orange sell" id="btn-sell">
+      <svg class="i" aria-hidden="true"><use href="#icon-sell"/></svg><span>Sell $<span id="upg-sell">140</span></span>
+    </button>
+  </aside>
+
+  <!-- Bottom right: play / fast-forward token -->
+  <div class="play-dock">
+    <button type="button" id="btn-play" class="skinned" aria-label="Start round 6">
+      <svg class="skin" aria-hidden="true"><use href="#skin-token"/></svg>
+      <svg class="glyph glyph-play" aria-hidden="true"><use href="#icon-play"/></svg>
+      <svg class="glyph glyph-ff" aria-hidden="true"><use href="#icon-fast-forward"/></svg>
+      <span class="speed-chip" aria-hidden="true">2x</span>
+    </button>
+    <span class="play-label ol" id="play-label">Round 6</span>
+  </div>
+
+  <!-- Bottom left: controls hint (collapsible) -->
+  <div id="hint-bar" class="skinned is-open">
+    <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+    <button type="button" class="hint-toggle" id="hint-toggle" aria-expanded="true" aria-controls="hint-keys">
+      <svg class="i" aria-hidden="true"><use href="#icon-arrow-left"/></svg>Controls
+    </button>
+    <ul class="hint-keys" id="hint-keys">
+      <li><kbd>Wheel</kbd>zoom</li>
+      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span class="or">or</span><kbd>Right-drag</kbd>pan</li>
+      <li><kbd>Q</kbd><kbd>E</kbd>rotate</li>
+      <li><kbd>R</kbd>reset view</li>
+      <li><kbd>Space</kbd>play</li>
+      <li><kbd>Esc</kbd>cancel</li>
+    </ul>
+  </div>
+
+  <!-- Placement error toast -->
+  <div id="toast" role="alert">
+    <span class="toast-badge"><svg class="i" aria-hidden="true"><use href="#icon-close"/></svg></span>
+    <span id="toast-text">Cats walk here. Build beside the road.</span>
+  </div>
+
+  <!-- Round start / boss banner -->
+  <div id="banner" class="skinned" aria-live="polite">
+    <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+    <span class="nail nail--tl"></span><span class="nail nail--tr"></span><span class="nail nail--bl"></span><span class="nail nail--br"></span>
+    <svg class="banner-icon" aria-hidden="true"><use href="#icon-cat-lion"/></svg>
+    <span class="banner-copy">
+      <span class="banner-kicker">Boss round</span>
+      <span class="banner-text ol" id="banner-text">Round 6</span>
+    </span>
+  </div>
+
+  <!-- DEMO ONLY: floating gold pops over the map -->
+  <div class="pops-demo" id="pops" aria-hidden="true"></div>
+</div>
+
+<!-- Pause menu -->
+<div id="pause-menu" class="screen" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+  <div class="board menu skinned">
+    <svg class="skin" aria-hidden="true"><use href="#skin-frame"/></svg>
+    <div class="board-sign skinned">
+      <svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg>
+      <span class="nail nail--tl" style="top:1.35rem"></span><span class="nail nail--tr" style="top:1.35rem"></span>
+      <h2 class="ol" id="pause-title">Paused</h2>
+    </div>
+    <div class="menu-list">
+      <button type="button" class="btn" id="menu-resume"><svg class="i" aria-hidden="true"><use href="#icon-play"/></svg>Resume</button>
+      <button type="button" class="btn btn--orange" id="menu-restart"><svg class="i" aria-hidden="true"><use href="#icon-restart"/></svg>Restart</button>
+      <button type="button" class="btn btn--sky" id="menu-sound" aria-pressed="true">
+        <svg class="i i-on" aria-hidden="true"><use href="#icon-sound-on"/></svg><svg class="i i-off" aria-hidden="true"><use href="#icon-sound-off"/></svg>Sound<span class="sound-state" id="menu-sound-state">On</span>
+      </button>
+      <button type="button" class="btn btn--cream" id="menu-quit"><svg class="i" aria-hidden="true"><use href="#icon-kennel"/></svg>Quit to title</button>
+    </div>
+  </div>
+</div>
+
+<!-- Defeat -->
+<div id="defeat-screen" class="screen" role="dialog" aria-modal="true" aria-labelledby="defeat-title">
+  <div class="board endgame skinned">
+    <svg class="skin" aria-hidden="true"><use href="#skin-frame-wide"/></svg>
+    <svg class="claws" aria-hidden="true"><use href="#art-claws"/></svg>
+    <h2 class="end-title ol" id="defeat-title">The cats got in.</h2>
+    <p class="end-sub">The den fell on round <span id="defeat-round-inline">17</span>. Place Poms where the road bends twice.</p>
+    <dl class="end-stats">
+      <div class="stat"><dt><svg class="i" aria-hidden="true"><use href="#icon-kennel"/></svg>Round reached</dt><dd id="defeat-round">17</dd></div>
+      <div class="stat"><dt><svg class="i" aria-hidden="true"><use href="#icon-paw"/></svg>Cats stopped</dt><dd id="defeat-stopped">486</dd></div>
+      <div class="stat"><dt><svg class="i" aria-hidden="true"><use href="#icon-pom"/></svg>Poms placed</dt><dd id="defeat-placed">9</dd></div>
+    </dl>
+    <div class="end-actions">
+      <button type="button" class="btn" id="btn-retry">Try again</button>
+      <button type="button" class="btn btn--orange" id="btn-newroad">New road</button>
+    </div>
+    <p class="end-note">Best round: <span id="defeat-best">21</span></p>
+  </div>
+</div>
+
+<!-- Victory -->
+<div id="victory-screen" class="screen" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+  <div class="board endgame skinned">
+    <svg class="skin" aria-hidden="true"><use href="#skin-frame-wide"/></svg>
+    <svg class="bunting" aria-hidden="true" preserveAspectRatio="none"><use href="#art-bunting"/></svg>
+    <h2 class="end-title ol" id="victory-title">The den holds.</h2>
+    <p class="end-sub">All 30 rounds cleared. Not one whisker got past.</p>
+    <dl class="end-stats">
+      <div class="stat"><dt><svg class="i" aria-hidden="true"><use href="#icon-kennel"/></svg>Lives left</dt><dd id="victory-lives">64</dd></div>
+      <div class="stat"><dt><svg class="i" aria-hidden="true"><use href="#icon-paw"/></svg>Cats stopped</dt><dd id="victory-stopped">1942</dd></div>
+      <div class="stat"><dt><svg class="i" aria-hidden="true"><use href="#icon-pom"/></svg>Poms placed</dt><dd id="victory-placed">23</dd></div>
+    </dl>
+    <div class="end-actions">
+      <button type="button" class="btn" id="btn-again">Play again</button>
+      <button type="button" class="btn btn--orange" id="btn-newroad-v">New road</button>
+    </div>
+  </div>
+</div>
+
+<!-- Title + legal gate. Same ids and lg- hooks as parts/legal-gate.html, so its
+     BLOCK 3 script runs unchanged. -->
+<div id="lg-root" hidden>
+  <div class="lg-card skinned" id="lg-card">
+    <svg class="skin" aria-hidden="true"><use href="#skin-frame"/></svg>
+    <span id="lg-pom-slot"></span>
+    <h1 class="lg-title lg-outlined">Pom Patrol</h1>
+    <div class="lg-sub skinned"><svg class="skin" aria-hidden="true" style="--drop:3px"><use href="#skin-plank"/></svg>Jungle Defense</div>
+    <p class="lg-tag">Fluffy dogs vs. sneaky cats. Hold the den.</p>
+
+    <div class="lg-agree">
+      <label class="lg-check-row" for="lg-check">
+        <input type="checkbox" id="lg-check" class="lg-check-input">
+        <span class="lg-box" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><use href="#icon-check" style="color:#fffaf0"/></svg>
+        </span>
+        <span>I have read and agree to the
+          <button type="button" class="lg-link" data-doc="terms">Terms of Service</button>,
+          <button type="button" class="lg-link" data-doc="privacy">Privacy Policy</button> and
+          <button type="button" class="lg-link" data-doc="legal">Legal Notices</button></span>
+      </label>
+    </div>
+
+    <button type="button" id="lg-start" class="btn lg-btn lg-start" aria-disabled="true" aria-describedby="lg-hint">Start</button>
+    <p class="lg-hint" id="lg-hint">Tick the box to start.</p>
+  </div>
+
+  <div class="lg-modal-wrap" id="lg-modal-wrap" hidden>
+    <div class="lg-modal" id="lg-modal" role="dialog" aria-modal="true" aria-labelledby="lg-modal-title" tabindex="-1">
+      <div class="lg-modal-head">
+        <h2 class="lg-modal-title lg-outlined" id="lg-modal-title"></h2>
+        <button type="button" class="ibtn ibtn--red lg-close" id="lg-close" aria-label="Close document">
+          <svg class="i" aria-hidden="true"><use href="#icon-close"/></svg>
+        </button>
+      </div>
+      <div class="lg-modal-body" id="lg-modal-body" tabindex="0"></div>
+      <div class="lg-modal-foot"><button type="button" class="btn btn--orange lg-btn lg-done" id="lg-done">Back</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Legal documents (static text; the gate script clones these). Same ids as legal-gate.html.
+     Note: the version line uses a comma instead of an em dash so the file stays ASCII. -->
+<template id="lg-doc-terms" data-title="Terms of Service">
+  <p class="lg-version">Version 1.0, effective 1 December 2026</p>
+  <p>These terms apply to Pom Patrol: Jungle Defense (the Game). By playing, you agree to them. The Game is free. It has no accounts, no ads, and no in-app purchases. It runs in your web browser.</p>
+  <p>The Game is provided as it is, without any warranty. The developer does not promise that it will always work or be free of bugs. To the extent the law allows, the developer is not responsible for loss or damage caused by using the Game.</p>
+  <p>Please play for fun and use the Game only in lawful ways. Do not try to break or overload the Game or the sites that host it.</p>
+  <p>The source code is released under the MIT License. Third-party libraries and fonts have their own licenses. The developer may update these terms; the version number will change when they do, and you will be asked to accept the new version. These terms are governed by the applicable law where you live. Questions: open an issue on this project's GitHub repository.</p>
+</template>
+<template id="lg-doc-privacy" data-title="Privacy Policy">
+  <p class="lg-version">Version 1.0, effective 1 December 2026</p>
+  <p>Pom Patrol does not collect your personal information. It has no accounts, no analytics, no cookies, and no server that receives your data. The Game saves only three things in your browser's localStorage, on your device: whether you accepted the legal documents, your mute setting, and your best round reached. These values are not sent anywhere.</p>
+  <p>The Game loads three.js from unpkg.com, which is run by Cloudflare, and the fonts Lilita One and Nunito from Google Fonts. As with any web request, these services can receive your IP address and basic browser information. If the Game is hosted on GitHub Pages, GitHub may log visitor IP addresses. The developer does not receive this information.</p>
+  <p>The Game is suitable for all ages. It asks for no name, email, or age, and it has no chat. To delete the stored data, clear the site data for the page in your browser settings. You will then be asked to accept the documents again. Questions: open an issue on this project's GitHub repository.</p>
+</template>
+<template id="lg-doc-legal" data-title="Legal Notices">
+  <p class="lg-version">Version 1.0, effective 1 December 2026</p>
+  <p>Pom Patrol: Jungle Defense is a free browser game inspired by the tower defense genre, including Bloons TD 6. Bloons TD 6 is a trademark of Ninja Kiwi. Pom Patrol is not affiliated with, sponsored by, or endorsed by Ninja Kiwi, and no assets from Bloons TD 6 are used.</p>
+  <p>All models, icons, and sounds in the Game are original and generated by code when the Game runs. No external art or audio files are used.</p>
+  <p>Credits: the game design and code are by the developer. three.js is a 3D library by the three.js authors, under the MIT License. The fonts Lilita One and Nunito are under the SIL Open Font License 1.1. Full details are in THIRD_PARTY_NOTICES.md.</p>
+  <p>The Game was built with help from AI tools, including Claude, made by Anthropic. The developer is responsible for the final code and text.</p>
+</template>
+
+<!-- DEMO ONLY: icon sheet scene -->
+<div class="icon-sheet" id="icon-sheet" aria-hidden="true">
+  <div class="board endgame skinned" style="width:auto;padding:4rem 3.2rem 3rem">
+    <svg class="skin" aria-hidden="true"><use href="#skin-frame-wide"/></svg>
+    <div class="board-sign skinned"><svg class="skin" aria-hidden="true"><use href="#skin-plank"/></svg><h2 class="ol">Icon sprite</h2></div>
+    <div class="icon-grid" id="icon-grid"></div>
+  </div>
+</div>
+<!-- ########################### END (B) HTML ########################### -->
+
+
+<script>
+/* Legal gate JS: BLOCK 3 of parts/legal-gate.html, copied unchanged. */
+var LegalGate = (function () {
+  'use strict';
+  var VERSION = '1.0';
+  var STORAGE_KEY = 'pompatrol.legal.v1';
+  var STORAGE_VALUE = 'accepted:' + VERSION;
+  var POM_SVG =
+    '<svg class="lg-pom" viewBox="0 0 80 80" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
+    '<circle cx="64" cy="26" r="11" fill="#f4ead2" stroke="#2a1a10" stroke-width="3"/>' +
+    '<ellipse cx="40" cy="62" rx="26" ry="15" fill="#e0913a" stroke="#2a1a10" stroke-width="3"/>' +
+    '<path d="M20 30 L22 6 L38 20 Z" fill="#c27428" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/>' +
+    '<path d="M60 30 L58 6 L42 20 Z" fill="#c27428" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/>' +
+    '<circle cx="40" cy="38" r="22" fill="#e0913a" stroke="#2a1a10" stroke-width="3"/>' +
+    '<ellipse cx="40" cy="47" rx="12" ry="9" fill="#f4ead2"/>' +
+    '<ellipse cx="40" cy="43" rx="4" ry="3.2" fill="#0e1510"/>' +
+    '<path d="M40 46 L40 50 M35 51 Q40 55 45 51" fill="none" stroke="#0e1510" stroke-width="2" stroke-linecap="round"/>' +
+    '<circle cx="31" cy="34" r="3.2" fill="#0e1510"/><circle cx="49" cy="34" r="3.2" fill="#0e1510"/>' +
+    '<circle cx="32" cy="33" r="1" fill="#fffaf0"/><circle cx="50" cy="33" r="1" fill="#fffaf0"/>' +
+    '</svg>';
+  function readStored() { try { return window.localStorage.getItem(STORAGE_KEY); } catch (e) { return null; } }
+  function writeStored() { try { window.localStorage.setItem(STORAGE_KEY, STORAGE_VALUE); return true; } catch (e) { return false; } }
+  function isAccepted() { return readStored() === STORAGE_VALUE; }
+  function byId(id) { return document.getElementById(id); }
+  function makePomSvg() { var doc = new DOMParser().parseFromString(POM_SVG, 'image/svg+xml'); return document.importNode(doc.documentElement, true); }
+  var built = false, onAcceptedCb = null, openerBtn = null, modalOpen = false;
+  var FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  function openDoc(docName, opener) {
+    var tpl = byId('lg-doc-' + docName); if (!tpl) { return; }
+    openerBtn = opener;
+    byId('lg-modal-title').textContent = tpl.getAttribute('data-title');
+    var body = byId('lg-modal-body');
+    body.replaceChildren(document.importNode(tpl.content, true)); body.scrollTop = 0;
+    byId('lg-modal-wrap').hidden = false; byId('lg-card').inert = true; modalOpen = true;
+    byId('lg-modal').focus();
+  }
+  function closeDoc() {
+    if (!modalOpen) { return; }
+    modalOpen = false; byId('lg-modal-wrap').hidden = true; byId('lg-card').inert = false;
+    if (openerBtn) { openerBtn.focus(); } openerBtn = null;
+  }
+  function onKeyDown(ev) {
+    if (!modalOpen) { return; }
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeDoc(); return; }
+    if (ev.key === 'Tab') {
+      var items = Array.prototype.slice.call(byId('lg-modal').querySelectorAll(FOCUSABLE));
+      if (items.length === 0) { ev.preventDefault(); return; }
+      var first = items[0], last = items[items.length - 1], active = document.activeElement;
+      if (ev.shiftKey && (active === first || active === byId('lg-modal'))) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+      else if (items.indexOf(active) === -1) { ev.preventDefault(); first.focus(); }
+    }
+  }
+  function refreshStart() {
+    var ticked = byId('lg-check').checked, btn = byId('lg-start');
+    btn.setAttribute('aria-disabled', ticked ? 'false' : 'true');
+    byId('lg-hint').textContent = ticked ? 'Ready when you are.' : 'Tick the box to start.';
+    if (ticked) { btn.classList.remove('lg-pop'); void btn.offsetWidth; btn.classList.add('lg-pop'); }
+  }
+  function onStart() {
+    if (byId('lg-start').getAttribute('aria-disabled') === 'true') { return; }
+    if (!byId('lg-check').checked) { return; }
+    writeStored(); byId('lg-root').hidden = true;
+    document.removeEventListener('keydown', onKeyDown, true);
+    var cb = onAcceptedCb; onAcceptedCb = null; if (typeof cb === 'function') { cb(); }
+  }
+  function build() {
+    if (built) { return; } built = true;
+    byId('lg-pom-slot').replaceWith(makePomSvg());
+    byId('lg-check').addEventListener('change', refreshStart);
+    byId('lg-start').addEventListener('click', onStart);
+    Array.prototype.forEach.call(byId('lg-card').querySelectorAll('.lg-link'), function (btn) {
+      btn.addEventListener('click', function () { openDoc(btn.getAttribute('data-doc'), btn); });
+    });
+    byId('lg-close').addEventListener('click', closeDoc);
+    byId('lg-done').addEventListener('click', closeDoc);
+    byId('lg-modal-wrap').addEventListener('click', function (ev) { if (ev.target === byId('lg-modal-wrap')) { closeDoc(); } });
+  }
+  function show(onAccepted) {
+    if (isAccepted()) { if (typeof onAccepted === 'function') { onAccepted(); } return; }
+    build(); onAcceptedCb = onAccepted;
+    byId('lg-check').checked = false; refreshStart();
+    byId('lg-start').classList.remove('lg-pop');
+    byId('lg-root').hidden = false;
+    document.addEventListener('keydown', onKeyDown, true);
+    byId('lg-check').focus();
+  }
+  return { show: show, isAccepted: isAccepted };
+})();
+</script>
+
+<!-- Portraits come from the game's models.js (only makePortraitSVG is used here) -->
+<script src="models.js"></script>
+
+<script>
+/* ##########################################################################
+   (D) DEMO SCRIPT: cycles states so this page shows them. Not for the game,
+   but the helper functions (setNumber, setRound, setPlayState, showTip,
+   renderPath, mountPortrait) show how the game's JS should drive the HUD.
+   No innerHTML anywhere; text goes in with textContent.
+   ########################################################################## */
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+
+  /* ---- Portraits: models.js output, restyled with a constant-string tweak.
+     In models.js the same change is: const ink = '#2a1a10', bg = 'none';
+     (the card's sky doorway and plinth now sit behind the head). ---- */
+  var TOWER_TYPES = ['barker', 'sniper', 'zoomie', 'snow', 'alpha'];
+  function portraitNode(type) {
+    if (TOWER_TYPES.indexOf(type) === -1 || typeof makePortraitSVG !== 'function') { return null; }
+    var src = makePortraitSVG(type).split('#0e1510').join('#2a1a10').replace('fill="#2f5a36"', 'fill="none"');
+    var doc = new DOMParser().parseFromString(src, 'image/svg+xml');
+    var svg = document.importNode(doc.documentElement, true);
+    svg.removeAttribute('width'); svg.removeAttribute('height'); svg.setAttribute('aria-hidden', 'true');
+    return svg;
+  }
+  function mountPortrait(el, type) {
+    var n = portraitNode(type); if (n) { el.replaceChildren(n); el.setAttribute('data-portrait', type); }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-portrait]'), function (el) { mountPortrait(el, el.getAttribute('data-portrait')); });
+
+  /* ---- Numbers that bump ---- */
+  function bump(el) { el.classList.remove('is-bump'); void el.offsetWidth; el.classList.add('is-bump'); }
+  function setNumber(id, value) {
+    var el = $(id); var text = String(value);
+    if (el.textContent !== text) { el.textContent = text; bump(el); }
+  }
+  function setLives(n) { setNumber('hud-lives-num', n); $('hud-lives').classList.toggle('is-low', n <= 20); }
+  function setGold(n) {
+    setNumber('hud-gold-num', n);
+    Array.prototype.forEach.call($('shop-grid').children, function (card) {
+      card.classList.toggle('is-unaffordable', !card.classList.contains('is-locked') && n < Number(card.getAttribute('data-cost')));
+    });
+  }
+  function setRound(n, max) { $('hud-round-num').textContent = String(n); $('hud-round-max').textContent = String(max || 30); bump($('hud-round')); }
+  /* state: 'play' | 'ff1' | 'ff2' */
+  function setPlayState(state, nextRound) {
+    var b = $('btn-play');
+    b.classList.toggle('is-ff', state !== 'play');
+    b.classList.toggle('is-2x', state === 'ff2');
+    var label = state === 'play' ? 'Round ' + nextRound : (state === 'ff2' ? 'Speed 2x' : 'Speed 1x');
+    $('play-label').textContent = label;
+    b.setAttribute('aria-label', state === 'play' ? 'Start round ' + nextRound : (state === 'ff2' ? 'Back to normal speed' : 'Fast-forward'));
+  }
+  function setCardStates(selected, locked) {
+    Array.prototype.forEach.call($('shop-grid').children, function (card) {
+      var t = card.getAttribute('data-tower');
+      card.classList.toggle('is-selected', t === selected);
+      var isLocked = locked.indexOf(t) !== -1;
+      card.classList.toggle('is-locked', isLocked);
+      card.setAttribute('aria-disabled', isLocked ? 'true' : 'false');
+    });
+  }
+
+  /* ---- Tooltip ---- */
+  var TIPS = {
+    barker: { name: 'Barker Pom', role: 'Barks rings of sound at the first cat in range.', range: 3, damage: 2, speed: 3 },
+    sniper: { name: 'Fluff Sniper', role: 'Picks off one cat from across the map.', range: 5, damage: 4, speed: 1, sees: true },
+    zoomie: { name: 'Zoomie Pom', role: 'Yaps nonstop at anything that comes close.', range: 1, damage: 1, speed: 5 },
+    snow:   { name: 'Snow Pom', role: 'Frost puffs slow every cat around it.', range: 2, damage: 1, speed: 2 },
+    alpha:  { name: 'Alpha Pom', role: 'Ground pound hits a whole crowd at once.', range: 2, damage: 5, speed: 2 }
+  };
+  function showTip(card) {
+    var d = TIPS[card.getAttribute('data-tower')]; if (!d) { return; }
+    $('tip-name').textContent = d.name; $('tip-role').textContent = d.role;
+    ['range', 'damage', 'speed'].forEach(function (k) {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-stat="' + k + '"] .pip'), function (p, i) { p.classList.toggle('is-on', i < d[k]); });
+    });
+    $('tip-tag').hidden = !d.sees;
+    var tip = $('tower-tip');
+    var r = card.getBoundingClientRect();
+    tip.style.top = Math.max(8, Math.round(r.top - 6)) + 'px';
+    tip.classList.add('is-open');
+  }
+  function hideTip() { $('tower-tip').classList.remove('is-open'); }
+  Array.prototype.forEach.call($('shop-grid').children, function (card) {
+    card.addEventListener('mouseenter', function () { showTip(card); });
+    card.addEventListener('focus', function () { showTip(card); });
+    card.addEventListener('mouseleave', hideTip);
+    card.addEventListener('blur', hideTip);
+  });
+
+  /* ---- Upgrade paths: build tiles from data (createElement only) ---- */
+  function icon(name) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'i'); svg.setAttribute('aria-hidden', 'true');
+    var use = document.createElementNS(ns, 'use'); use.setAttribute('href', '#icon-' + name); svg.appendChild(use);
+    return svg;
+  }
+  function vh(text) { var s = document.createElement('span'); s.className = 'vh'; s.textContent = text; return s; }
+  /* path = { name, tiers:[names x3], prices:[x3], bought: 0..3 } */
+  function renderPath(index, path, gold) {
+    var sec = $('upg-path-' + index);
+    sec.querySelector('.path-name').textContent = path.name;
+    sec.classList.toggle('is-max', path.bought >= 3);
+    var row = sec.querySelector('.tiers'); var kids = [];
+    for (var i = 0; i < 3; i++) {
+      var el;
+      if (i < path.bought) {
+        el = document.createElement('span'); el.className = 'tier is-bought'; el.title = path.tiers[i];
+        el.appendChild(icon('check')); el.appendChild(vh(path.tiers[i] + ', bought'));
+      } else if (i === path.bought) {
+        el = document.createElement('button'); el.type = 'button'; el.className = 'tier is-next';
+        var poor = gold < path.prices[i];
+        el.classList.toggle('is-unaffordable', poor); el.setAttribute('aria-disabled', poor ? 'true' : 'false');
+        var t = document.createElement('span'); t.className = 'tier-title'; t.textContent = path.tiers[i];
+        var p = document.createElement('span'); p.className = 'tier-price'; p.appendChild(icon('upgrade')); p.appendChild(document.createTextNode('$' + path.prices[i]));
+        el.appendChild(t); el.appendChild(p);
+      } else {
+        el = document.createElement('span'); el.className = 'tier is-locked';
+        el.appendChild(icon('lock')); el.appendChild(vh(path.tiers[i] + ', locked'));
+      }
+      kids.push(el);
+    }
+    if (path.bought >= 3) { var m = document.createElement('span'); m.className = 'tier-max'; m.textContent = 'MAX'; kids.push(m); }
+    row.replaceChildren.apply(row, kids);
+  }
+  var TARGETS = ['First', 'Last', 'Strong', 'Close'];
+  var targetIdx = 0;
+  function setTarget(i) { targetIdx = (i + TARGETS.length) % TARGETS.length; $('upg-target').textContent = TARGETS[targetIdx]; }
+  $('target-prev').addEventListener('click', function () { setTarget(targetIdx - 1); });
+  $('target-next').addEventListener('click', function () { setTarget(targetIdx + 1); });
+
+  var TOWERS = {
+    barker: { name: 'Barker Pom', stopped: 37, sell: 140, target: 0, gold: 320, paths: [
+      { name: 'Louder Bark', tiers: ['Big Lungs', 'Echo Bark', 'Thunder Woof'], prices: [120, 250, 900], bought: 1 },
+      { name: 'Keen Nose', tiers: ['Sniff Out', 'Long Ears', 'Pack Howl'], prices: [450, 700, 1600], bought: 0 } ] },
+    sniper: { name: 'Fluff Sniper', stopped: 112, sell: 910, target: 2, gold: 1450, paths: [
+      { name: 'Steady Aim', tiers: ['Sharp Eyes', 'Heavy Pellet', 'Deadeye'], prices: [200, 500, 1200], bought: 3 },
+      { name: 'Quick Reload', tiers: ['Oiled Bolt', 'Double Tap', 'Rapid Fire'], prices: [250, 600, 1500], bought: 1 } ] }
+  };
+  function showUpgrade(type) {
+    var d = TOWERS[type];
+    $('upg-name').textContent = d.name; $('upg-stopped').textContent = String(d.stopped); $('upg-sell').textContent = String(d.sell);
+    mountPortrait($('upg-portrait'), type);
+    renderPath(0, d.paths[0], d.gold); renderPath(1, d.paths[1], d.gold);
+    setTarget(d.target);
+    $('upgrade-panel').classList.add('is-open');
+  }
+
+  /* ---- Banner, toast, pops ---- */
+  function showBanner(text, boss) {
+    var b = $('banner'); $('banner-text').textContent = text;
+    b.classList.toggle('banner--boss', !!boss);
+    b.classList.remove('is-open'); void b.offsetWidth; b.classList.add('is-open');
+  }
+  function showToast(text) { $('toast-text').textContent = text; $('toast').classList.add('is-open'); }
+  function popGold(x, y, amount) {
+    var s = document.createElement('span'); s.className = 'pop-gold'; s.textContent = '+$' + amount;
+    s.style.left = x + '%'; s.style.top = y + '%'; s.style.animationDelay = (Math.random() * 1.2).toFixed(2) + 's';
+    $('pops').appendChild(s);
+  }
+
+  /* ---- Collapsibles ---- */
+  $('shop-toggle').addEventListener('click', function () {
+    var open = $('shop').classList.toggle('is-open');
+    this.setAttribute('aria-expanded', String(open)); this.setAttribute('aria-label', open ? 'Hide tower shop' : 'Show tower shop');
+  });
+  $('hint-toggle').addEventListener('click', function () {
+    var open = $('hint-bar').classList.toggle('is-open'); this.setAttribute('aria-expanded', String(open));
+  });
+  function setMuted(m) {
+    $('btn-mute').classList.toggle('is-muted', m); $('btn-mute').setAttribute('aria-pressed', String(m));
+    $('btn-mute').setAttribute('aria-label', m ? 'Turn sound on' : 'Mute sound');
+    $('menu-sound').classList.toggle('is-muted', m); $('menu-sound').setAttribute('aria-pressed', String(!m));
+    $('menu-sound-state').textContent = m ? 'Off' : 'On';
+  }
+  $('btn-mute').addEventListener('click', function () { setMuted(!this.classList.contains('is-muted')); });
+  $('menu-sound').addEventListener('click', function () { setMuted(!this.classList.contains('is-muted')); });
+  function setPaused(p) {
+    $('pause-menu').classList.toggle('is-open', p);
+    $('btn-pause').classList.toggle('is-selected', p); $('btn-pause').setAttribute('aria-pressed', String(p));
+    if (p) { $('menu-resume').focus(); }
+  }
+  $('btn-pause').addEventListener('click', function () { setPaused(true); });
+  $('menu-resume').addEventListener('click', function () { setPaused(false); });
+  $('upg-close').addEventListener('click', function () { $('upgrade-panel').classList.remove('is-open'); });
+  var playStates = ['play', 'ff1', 'ff2'], playIdx = 0;
+  $('btn-play').addEventListener('click', function () { playIdx = (playIdx + 1) % 3; setPlayState(playStates[playIdx], 6); });
+
+  /* ---- Icon sheet ---- */
+  ['coin', 'kennel', 'paw', 'pom', 'restart', 'play', 'fast-forward', 'pause', 'sound-on', 'sound-off', 'settings', 'close', 'arrow-left', 'arrow-right',
+   'upgrade', 'sell', 'eye', 'lock', 'check', 'cat-tabby', 'cat-zoom', 'cat-chonk', 'cat-shadow', 'cat-lion'].forEach(function (n) {
+    var c = document.createElement('div'); c.className = 'icon-cell';
+    if (['paw', 'restart', 'play', 'fast-forward', 'pause', 'sound-on', 'sound-off', 'settings', 'close', 'arrow-left', 'arrow-right', 'check'].indexOf(n) !== -1) { c.className += ' dark'; }
+    c.appendChild(icon(n)); var l = document.createElement('span'); l.textContent = n; c.appendChild(l);
+    $('icon-grid').appendChild(c);
+  });
+
+  /* ---- Scenes ---- */
+  function reset() {
+    ['pause-menu', 'defeat-screen', 'victory-screen', 'toast', 'banner', 'upgrade-panel', 'icon-sheet', 'tower-tip'].forEach(function (id) { $(id).classList.remove('is-open'); });
+    $('shop').classList.add('is-open'); $('hint-bar').classList.add('is-open');
+    $('btn-pause').classList.remove('is-selected'); $('lg-root').hidden = true;
+    $('pops').replaceChildren(); setMuted(false); $('hud').style.visibility = '';
+  }
+  var SCENES = {
+    gameplay: function () {
+      setRound(12); setLives(100); setCardStates('zoomie', ['alpha']); setGold(320); setPlayState('ff2', 13);
+      popGold(38, 44, 10); popGold(55, 62, 10); popGold(47, 30, 25);
+      showToast('Cats walk here. Build beside the road.');
+    },
+    selected: function () {
+      setRound(5); setLives(92); setCardStates(null, ['alpha']); setGold(320); setPlayState('play', 6); showUpgrade('barker');
+    },
+    selected2: function () {
+      setRound(21); setLives(71); setCardStates(null, []); setGold(1450); setPlayState('ff1', 22); showUpgrade('sniper');
+    },
+    tooltip: function () {
+      setRound(6); setLives(97); setCardStates(null, ['alpha']); setGold(380); setPlayState('ff1', 7); showBanner('Round 6', false);
+      showTip(document.querySelector('[data-tower="sniper"]'));
+    },
+    boss: function () {
+      setRound(10); setLives(14); setCardStates(null, []); setGold(905); setPlayState('ff1', 11); showBanner('Armored Lion-Cat', true);
+      popGold(60, 55, 10);
+    },
+    pause: function () { SCENES.gameplay(); $('toast').classList.remove('is-open'); setMuted(true); setPaused(true); },
+    defeat: function () { setRound(17); setLives(0); setGold(85); setPlayState('play', 17); $('defeat-screen').classList.add('is-open'); },
+    victory: function () { setRound(30); setLives(64); setGold(2210); setPlayState('play', 30); $('victory-screen').classList.add('is-open'); },
+    gate: function () { $('hud').style.visibility = 'hidden'; setRound(1); setLives(100); setGold(650); setPlayState('play', 1); LegalGate.show(function () { run('selected'); }); },
+    collapsed: function () {
+      SCENES.gameplay(); $('toast').classList.remove('is-open');
+      $('shop').classList.remove('is-open'); $('hint-bar').classList.remove('is-open');
+    },
+    icons: function () { $('icon-sheet').classList.add('is-open'); }
+  };
+  var ORDER = ['gameplay', 'selected', 'selected2', 'tooltip', 'boss', 'pause', 'defeat', 'victory', 'gate', 'collapsed', 'icons'];
+  function run(name) { reset(); (SCENES[name] || SCENES.gameplay)(); }
+
+  var wanted = new URLSearchParams(location.search).get('scene');
+  if (wanted && SCENES[wanted]) { run(wanted); }
+  else {
+    var i = 0; run(ORDER[0]);
+    var timer = setInterval(function () { i = (i + 1) % (ORDER.length - 2); run(ORDER[i]); }, 4000);
+    document.addEventListener('pointerdown', function () { clearInterval(timer); }, { once: true });
+  }
+  document.addEventListener('keydown', function (e) {
+    var n = parseInt(e.key, 10);
+    if (n >= 1 && n <= 9 && $('lg-root').hidden) { run(ORDER[n - 1]); }
+    if (e.key === 'Escape' && $('lg-root').hidden) { setPaused(!$('pause-menu').classList.contains('is-open')); }
+  });
+  window.UIKit = { run: run, setGold: setGold, setLives: setLives, setPlayState: setPlayState, showBanner: showBanner, showToast: showToast, showUpgrade: showUpgrade };
+})();
+/* ########################### END (D) DEMO ########################### */
+</script>
+</body>
+</html>

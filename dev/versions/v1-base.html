@@ -1,0 +1,1649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pom Patrol: Jungle Defense</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- Fonts: Lilita One for big numbers/buttons, Nunito for body text -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800&display=swap" rel="stylesheet" crossorigin="anonymous">
+
+<!-- Import map: tells the browser where "three" lives, so we can write: import * as THREE from 'three' -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.160.0/build/three.module.js": "sha384-61S/Nu32S3E5+n+KpCOTb2eRYps6fVKm+9Gz1QBvSePFthb46f063Aa/qe/lykFZ",
+    "https://unpkg.com/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js": "sha384-jHGXS4+FuVOBnZkNme2ury3Ccg5DWDLYK22xX/WGdZCZsjRM4J+3n6Qc4CXx1Hjf"
+  }
+}
+</script>
+
+<style>
+/* ---------- Palette ---------- */
+:root {
+  /* Bright toy-like UI palette (flat fills, thick outlines, hard shadows) */
+  --ui-wood: #c98a4b;  --ui-wood-dark: #8a5428;  --ui-panel: #f6e3b4;
+  --ui-sky: #3fb6e8;   --ui-lime: #8fd14f;       --ui-orange: #ff9a2e;
+  --ui-gold: #ffd23f;  --ui-red: #e8483b;        --ui-ink: #2a1a10;  --ui-white: #fffaf0;
+  /* Map palette (dark, mysterious jungle) */
+  --jungle-900: #14241a; --jungle-700: #1f3a27; --jungle-500: #2f5a36;
+  --leaf: #6b9b3a; --bark: #5a3b22; --clay: #a8693a; --gold: #f2b53a; --lives: #d9483b;
+  --cream: #f4ead2; --ink: #0e1510;
+  --display: 'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', sans-serif;
+  --body: 'Nunito', 'Trebuchet MS', Verdana, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--jungle-900);
+  font-family: var(--body); font-weight: 800; color: var(--ui-ink);
+  user-select: none; -webkit-user-select: none;
+}
+canvas#game { position: fixed; inset: 0; display: block; }
+
+/* HUD sits on top of the canvas; only the real controls catch the mouse */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+.panel {
+  position: absolute;
+  background: var(--ui-wood);
+  border: 4px solid var(--ui-ink);
+  border-radius: 16px;
+  box-shadow: 0 6px 0 var(--ui-ink), inset 0 0 0 3px var(--ui-wood-dark);
+  pointer-events: auto;
+}
+
+/* Cartoon outlined text: white fill, thick dark outline */
+.outlined {
+  color: var(--ui-white);
+  -webkit-text-stroke: 4px var(--ui-ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--ui-ink);
+}
+
+/* ---------- Top-left: lives and gold ---------- */
+/* Floating outlined text, no panel behind it (classic tower-defense look) */
+#stats { position: absolute; left: 18px; top: 12px; display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
+.stat { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 34px; line-height: 1.15; }
+.stat svg { width: 42px; height: 42px; flex: none; filter: drop-shadow(0 3px 0 #2a1a10); }
+.val.bump { animation: bump 0.25s ease-out; display: inline-block; transform-origin: left center; }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.stat .val { min-width: 84px; }
+#livesStat.hit { animation: shake 0.35s linear; }
+@keyframes shake {
+  0% { transform: translateX(0); } 20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); } 60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); } 100% { transform: translateX(0); }
+}
+
+/* ---------- Top-right: round counter ---------- */
+#roundBox { position: absolute; right: 18px; top: 12px; display: flex; align-items: baseline; gap: 10px; font-family: var(--display); pointer-events: none; }
+#roundBox .label { font-size: 20px; letter-spacing: 1px; }
+#roundBox .num { font-size: 38px; line-height: 1.1; }
+#roundBox .of { font-size: 26px; }
+
+/* ---------- Right: shop panel ---------- */
+#shop { right: 14px; top: 84px; width: 244px; padding: 0 0 14px; background: var(--ui-sky); box-shadow: 0 6px 0 var(--ui-ink); overflow: hidden; }
+#shop h2 { font-family: var(--display); font-weight: 400; font-size: 24px; margin: 0 0 12px; padding: 6px 14px 8px; letter-spacing: 0.5px; background: var(--ui-wood); border-bottom: 4px solid var(--ui-ink); }
+#cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 12px; }
+.card {
+  background: var(--ui-panel);
+  border: 4px solid var(--ui-ink);
+  border-radius: 12px;
+  box-shadow: 0 5px 0 var(--ui-ink);
+  padding: 6px 4px 8px;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.08s;
+}
+.card:hover { animation: pop 0.25s ease-out forwards; background: var(--ui-white); }
+@keyframes pop { 0% { transform: scale(1); } 60% { transform: scale(1.09); } 100% { transform: scale(1.06); } }
+.card.selected { background: var(--ui-lime); transform: translateY(-3px); }
+.card .portrait { width: 70px; height: 70px; margin: 0 auto; display: block; }
+.card .name { font-size: 15px; line-height: 1.1; margin-top: 2px; }
+.card .price { display: flex; align-items: center; justify-content: center; gap: 5px; font-family: var(--display); font-size: 21px; margin-top: 3px; color: var(--ui-gold); -webkit-text-stroke: 4px var(--ui-ink); paint-order: stroke fill; }
+.card .price svg { width: 18px; height: 18px; }
+/* Cannot afford: dim the whole card and turn the price red */
+.card.broke { cursor: not-allowed; filter: saturate(0.15) brightness(0.92); }
+.card.broke:hover { animation: none; transform: none; background: var(--ui-panel); }
+.card.broke .price { color: var(--ui-red); -webkit-text-stroke: 4px var(--ui-ink); }
+
+/* ---------- Bottom-right: play button ---------- */
+#playWrap { position: absolute; right: 26px; bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+#playBtn {
+  width: 100px; height: 100px; border-radius: 50%;
+  background: var(--ui-lime);
+  border: 5px solid var(--ui-ink);
+  box-shadow: 0 7px 0 var(--ui-ink), inset 0 0 0 4px #6fb23a;
+  cursor: pointer; pointer-events: auto;
+  display: flex; align-items: center; justify-content: center;
+  transition: transform 0.06s, box-shadow 0.06s;
+}
+#playBtn:hover { transform: translateY(-2px); box-shadow: 0 9px 0 var(--ui-ink), inset 0 0 0 4px #6fb23a; }
+#playBtn:active { transform: translateY(4px); box-shadow: 0 3px 0 var(--ui-ink), inset 0 0 0 4px #6fb23a; }
+#playBtn svg { width: 50px; height: 50px; margin-left: 6px; }
+#playBtn svg.ffIcon { margin-left: 0; display: none; }
+#playBtn.running svg.playIcon { display: none; }
+#playBtn.running svg.ffIcon { display: block; }
+#playBtn.running { background: #d8c48e; box-shadow: 0 7px 0 var(--ui-ink), inset 0 0 0 4px #b5a070; }
+#playBtn.running.fast { background: var(--ui-orange); box-shadow: 0 7px 0 var(--ui-ink), inset 0 0 0 4px #d97a14; }
+#playBtn.busy { background: #c9b48c; box-shadow: 0 3px 0 var(--ui-ink), inset 0 0 0 4px #a8946c; cursor: default; transform: translateY(4px); }
+#playBtn.busy svg { opacity: 0.45; }
+#playLabel { font-family: var(--display); font-size: 24px; }
+
+/* ---------- Juice: floating gold numbers and the round banner ---------- */
+.floater { position: absolute; font-family: var(--display); font-size: 26px; color: var(--ui-gold); -webkit-text-stroke: 4px var(--ui-ink); paint-order: stroke fill; pointer-events: none; animation: floatUp 0.9s ease-out forwards; transform: translate(-50%, -50%); }
+@keyframes floatUp { 0% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -48px; } }
+#banner { position: absolute; left: 0; top: 34%; width: 100%; text-align: center; font-family: var(--display); font-size: 84px; pointer-events: none; opacity: 0; }
+#banner.go { animation: slideAcross 1.6s ease-out forwards; }
+@keyframes slideAcross { 0% { transform: translateX(-70%); opacity: 0; } 20% { transform: translateX(0); opacity: 1; } 75% { transform: translateX(4%); opacity: 1; } 100% { transform: translateX(70%); opacity: 0; } }
+
+/* ---------- Small helpers ---------- */
+#hint { left: 14px; bottom: 14px; padding: 6px 14px; font-size: 14px; border-width: 3px; box-shadow: 0 4px 0 var(--ui-ink); background: var(--ui-panel); color: var(--ui-ink); }
+#toast {
+  position: absolute; left: 50%; top: 18px; transform: translate(-50%, -20px);
+  background: var(--ui-panel); color: var(--ui-ink); border: 4px solid var(--ui-ink); border-radius: 14px;
+  box-shadow: 0 6px 0 var(--ui-ink); padding: 8px 20px; font-size: 18px;
+  opacity: 0; transition: opacity 0.15s, transform 0.15s; pointer-events: none; white-space: nowrap;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.bad { background: #ffd9c9; border-color: var(--ui-red); box-shadow: 0 6px 0 var(--ui-ink); }
+
+/* Plain end message (the real game-over screen comes in a later feature) */
+#endMsg {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: var(--ui-panel); color: var(--ui-ink); border: 5px solid var(--ui-ink); border-radius: 16px;
+  box-shadow: 0 7px 0 var(--ui-ink); padding: 22px 30px; text-align: center; display: none;
+  font-size: 22px; line-height: 1.4; pointer-events: auto; max-width: 480px;
+}
+</style>
+</head>
+<body>
+
+<!-- All the on-screen game interface lives here -->
+<div id="hud">
+  <div id="stats">
+    <div class="stat outlined" id="livesStat">
+      <!-- Lives icon: a flat red dog den (house) -->
+      <svg viewBox="0 0 40 40"><path d="M4 20 L20 5 L36 20 Z" fill="#d9483b" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/><rect x="8" y="19" width="24" height="16" fill="#a8693a" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/><path d="M16 35 V26 a4 4 0 0 1 8 0 V35 Z" fill="#14241a" stroke="#2a1a10" stroke-width="2"/></svg>
+      <span class="val" id="livesVal">100</span>
+    </div>
+    <div class="stat outlined">
+      <!-- Gold icon: a flat coin -->
+      <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="#f2b53a" stroke="#2a1a10" stroke-width="3"/><circle cx="20" cy="20" r="10" fill="none" stroke="#a8693a" stroke-width="3"/><rect x="18" y="13" width="4" height="14" rx="1" fill="#a8693a"/></svg>
+      <span class="val" id="goldVal">650</span>
+    </div>
+  </div>
+
+  <div id="roundBox" class="outlined">
+    <span class="label outlined">ROUND</span><span class="num outlined" id="roundVal">1</span><span class="of outlined" id="roundOf">/ 30</span>
+  </div>
+
+  <aside id="shop" class="panel">
+    <h2 class="outlined">Pom Kennel</h2>
+    <div id="cards"><!-- tower cards are made by buildShop() in the UI section --></div>
+  </aside>
+
+  <div id="playWrap">
+    <button id="playBtn" aria-label="Start next round">
+      <svg class="playIcon" viewBox="0 0 48 48"><path d="M10 6 L42 24 L10 42 Z" fill="#fffaf0" stroke="#2a1a10" stroke-width="5" stroke-linejoin="round"/></svg>
+      <svg class="ffIcon" viewBox="0 0 48 48"><path d="M4 8 L24 24 L4 40 Z M24 8 L44 24 L24 40 Z" fill="#fffaf0" stroke="#2a1a10" stroke-width="4.5" stroke-linejoin="round"/></svg>
+    </button>
+    <div id="playLabel" class="outlined">Round 1</div>
+  </div>
+
+  <div id="hint" class="panel">Wheel: zoom &nbsp;|&nbsp; WASD or right-drag: move &nbsp;|&nbsp; Space: play / fast-forward</div>
+  <div id="toast"></div>
+  <div id="banner" class="outlined"></div>
+</div>
+
+<div id="endMsg"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* =====================================================================
+   CONFIG
+   Every number you might want to tweak lives here. Change a value, save,
+   refresh the page, and see what happens.
+   ===================================================================== */
+const CONFIG = {
+  startGold: 650,
+  startLives: 100,
+  totalRounds: 30,
+
+  mapWidth: 120,            // map size in world units (x direction)
+  mapDepth: 80,             // map size in world units (z direction)
+  seed: null,               // null = random road every game. Or add ?seed=5 to the page address.
+
+  camera: { fov: 45, pitchDeg: 55, minDist: 24, maxDist: 100, startDist: 86, keySpeed: 1.1 },
+
+  road:  { halfWidth: 2.6, jitter: 4, minLoopGap: 12 },   // jitter = how far control points wander
+  river: { halfWidth: 3.6 },
+
+  rewards: { perCat: 10, roundBonusBase: 60, roundBonusPerRound: 6 },
+
+  // Wave table is built from these numbers (see buildWaveTable)
+  waves: { baseCount: 6, countPerRound: 1.5, baseGap: 1.1, gapShrink: 0.025, minGap: 0.35, hpGrowth: 0.10 },
+
+  treeCount: 720,
+  fernCount: 380,
+  rockCount: 70
+};
+
+// Tower stats. More Pom types can be added to this table later.
+const TOWER_TYPES = {
+  barker: {
+    key: 'barker', name: 'Barker Pom', cost: 200,
+    range: 14, fireDelay: 0.85, damage: 5, projectileSpeed: 34,
+    footprint: 1.5,      // how much ground space the Pom takes up
+    scale: 1.6
+  }
+};
+
+// Enemy stats. More cat types can be added to this table later.
+const ENEMY_TYPES = {
+  tabby: { key: 'tabby', name: 'Tabby', hp: 10, speed: 7, rank: 1, reward: 10, scale: 1.75 }
+};
+
+/* =====================================================================
+   GAME STATE
+   ===================================================================== */
+// THE ARRAY THAT STORES THE ENEMIES: every cat that is currently walking the road is in here.
+const enemies = [];
+// Every placed Pom tower.
+const towers = [];
+// Every bark ring that is currently flying through the air.
+const projectiles = [];
+
+let gold = CONFIG.startGold;
+let lives = CONFIG.startLives;
+let round = 0;                 // how many rounds have been started
+let waveActive = false;        // true while a round is running
+let spawnLeft = 0;             // cats still waiting to enter the map this round
+let spawnTimer = 0;
+let currentWave = null;
+let catsStopped = 0;
+let gameOver = false;
+let victory = false;
+let running = true;
+let timeScale = 1;             // 1 = normal speed, 2 = fast-forward
+
+let placingType = null;        // the tower type being placed (null = not placing)
+let selectedTower = null;      // placed tower that was clicked
+const WAVES = [];              // filled by buildWaveTable()
+
+const HALF_W = CONFIG.mapWidth / 2;
+const HALF_D = CONFIG.mapDepth / 2;
+
+/* =====================================================================
+   SCENE SETUP
+   Renderer, scene, camera, lights, fog.
+   ===================================================================== */
+const FOG_COLOR = 0x26382e;   // low-lying green-grey haze
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.id = 'game';
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(FOG_COLOR);
+scene.fog = new THREE.Fog(FOG_COLOR, 70, 230);   // mysterious haze that thickens with distance
+
+const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, window.innerWidth / window.innerHeight, 2, 500);
+
+// Soft light from sky and ground, plus a warm sun that casts shadows
+scene.add(new THREE.HemisphereLight(0xb9d0a8, 0x25402c, 1.05));
+
+const sun = new THREE.DirectionalLight(0xf0dca8, 1.9);
+sun.position.set(55, 85, 40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -85;  sun.shadow.camera.right = 85;
+sun.shadow.camera.top = 65;    sun.shadow.camera.bottom = -65;
+sun.shadow.camera.near = 10;   sun.shadow.camera.far = 220;
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+
+// Camera state: it looks at "camTarget" from camDist away at a fixed downward angle
+const camTarget = new THREE.Vector3(0, 0, 0);
+let camDist = CONFIG.camera.startDist;
+let camDistGoal = camDist;
+const camPitch = THREE.MathUtils.degToRad(CONFIG.camera.pitchDeg);
+
+function updateCamera() {
+  // Keep the point we look at inside the map
+  camTarget.x = THREE.MathUtils.clamp(camTarget.x, -HALF_W + 8, HALF_W - 8);
+  camTarget.z = THREE.MathUtils.clamp(camTarget.z, -HALF_D + 6, HALF_D - 6);
+  camera.position.set(
+    camTarget.x,
+    camTarget.y + Math.sin(camPitch) * camDist,
+    camTarget.z + Math.cos(camPitch) * camDist
+  );
+  camera.lookAt(camTarget);
+}
+
+function onResize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+/* =====================================================================
+   MAP & PATH
+   Ground, the random curving road, river + bridges, den, trees, ferns, rocks.
+   ===================================================================== */
+
+// Shared shapes and materials (used by the map and by the models below)
+const sphereGeo = new THREE.SphereGeometry(1, 20, 14);
+const coneGeo = new THREE.ConeGeometry(1, 1, 4);
+const matCache = {};
+function mat(color) {
+  if (!matCache[color]) matCache[color] = new THREE.MeshLambertMaterial({ color });
+  return matCache[color];
+}
+
+// A tiny seeded random number generator: same seed gives the same map every time.
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const urlSeed = new URLSearchParams(location.search).get('seed');
+const MAP_SEED = urlSeed !== null ? parseInt(urlSeed, 10)
+               : (CONFIG.seed !== null ? CONFIG.seed : Math.floor(Math.random() * 1e9));
+const mapRng = mulberry32(MAP_SEED);
+
+// Rough shape of the road: it swings back and forth with an S-bend, a hairpin and a loop.
+// Each game these points get nudged randomly (and maybe flipped) so no two roads match.
+const ROAD_TEMPLATE = [
+  [-66, -26], [-46, -26], [-26, -31], [-8, -22], [6, -31], [30, -26],
+  [46, -12], [40, 2], [18, -4], [-4, 6], [-30, -4], [-50, 8],
+  [-44, 28], [-22, 32], [0, 24], [22, 30], [44, 26]
+];
+
+function generateRoad(seedBase) {
+  let result = null;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const r = mulberry32(seedBase + attempt * 7919);
+    const flipZ = r() < 0.5 ? -1 : 1;
+    const J = CONFIG.road.jitter;
+    const points = ROAD_TEMPLATE.map(([x, z], i) => {
+      const last = i === ROAD_TEMPLATE.length - 1;
+      const jx = i === 0 ? 0 : (r() - 0.5) * 2 * (last ? 1.5 : J);
+      const jz = (r() - 0.5) * 2 * (last ? 1.5 : J);
+      return new THREE.Vector3(x + jx, 0, (z + jz) * flipZ);
+    });
+    const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+    const length = curve.getLength();
+    const count = Math.round(length / 0.5);
+    const pts = curve.getSpacedPoints(count);       // evenly spaced points along the road
+    const step = length / count;
+    result = { curve, pts, length, step, flipZ };
+
+    // Check 1: the road must stay on the map
+    let ok = true;
+    for (let i = 0; i < pts.length; i += 4) {
+      const p = pts[i];
+      if (p.x > 56 || Math.abs(p.z) > 36 || (p.x < -58 && i > 80)) { ok = false; break; }
+    }
+    // Check 2: two distant parts of the road must not touch each other
+    if (ok) {
+      const stride = 4;
+      const gapIdx = Math.round(30 / step);
+      outer:
+      for (let i = 0; i < pts.length; i += stride) {
+        for (let j = i + gapIdx; j < pts.length; j += stride) {
+          if (pts[i].distanceTo(pts[j]) < CONFIG.road.minLoopGap) { ok = false; break outer; }
+        }
+      }
+    }
+    if (ok) break;
+  }
+  return result;
+}
+const road = generateRoad(MAP_SEED);
+const roadPts = road.pts;
+
+// River: a wiggly line running across the map from top to bottom
+function generateRiver() {
+  const r = mulberry32(MAP_SEED + 4242);
+  const pts = [];
+  for (let z = -52; z <= 52; z += 13) pts.push(new THREE.Vector3(12 + (r() - 0.5) * 16, 0, z));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  const length = curve.getLength();
+  const n = Math.round(length / 0.4);
+  return { curve, pts: curve.getSpacedPoints(n), length };
+}
+const river = generateRiver();
+
+// Distance from a ground position to the nearest point of a list of points
+function distToPoints(pts, x, z) {
+  let best = 1e9;
+  for (let i = 0; i < pts.length; i++) {
+    const dx = pts[i].x - x, dz = pts[i].z - z;
+    const d = dx * dx + dz * dz;
+    if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
+const distToRoad = (x, z) => distToPoints(roadPts, x, z);
+const distToRiver = (x, z) => distToPoints(river.pts, x, z);
+
+// Find where the road runs through the river: those stretches get bridges
+const bridges = [];          // { d0, d1, mid, tangent, length }
+const roadInRiver = new Array(roadPts.length).fill(false);
+(function findBridges() {
+  const cut = CONFIG.river.halfWidth + 0.8;
+  for (let i = 0; i < roadPts.length; i++) {
+    roadInRiver[i] = distToPoints(river.pts, roadPts[i].x, roadPts[i].z) < cut;
+  }
+  let i = 0;
+  while (i < roadPts.length) {
+    if (!roadInRiver[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < roadPts.length && roadInRiver[j + 1]) j++;
+    const midI = Math.round((i + j) / 2);
+    const a = roadPts[Math.max(0, midI - 1)], b = roadPts[Math.min(roadPts.length - 1, midI + 1)];
+    const tangent = new THREE.Vector3().subVectors(b, a).setY(0).normalize();
+    const deckLen = (j - i) * road.step + 5;
+    bridges.push({
+      d0: midI * road.step - deckLen / 2, d1: midI * road.step + deckLen / 2,
+      mid: roadPts[midI].clone(), tangent, length: deckLen
+    });
+    i = j + 1;
+  }
+})();
+
+// Build a flat ribbon mesh that follows a list of points (used for the road and river)
+function buildRibbon(points, halfWidth, y, color) {
+  const pos = [], nor = [], idx = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
+    const tx = b.x - a.x, tz = b.z - a.z;
+    const len = Math.hypot(tx, tz) || 1;
+    const nx = -tz / len, nz = tx / len;            // sideways direction
+    const p = points[i];
+    pos.push(p.x + nx * halfWidth, y, p.z + nz * halfWidth, p.x - nx * halfWidth, y, p.z - nz * halfWidth);
+    nor.push(0, 1, 0, 0, 1, 0);
+    if (i < points.length - 1) {
+      const k = i * 2;
+      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({
+    color, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+  }));
+  m.receiveShadow = true;
+  return m;
+}
+
+// Ground: a big flat plane with slightly different greens per vertex
+function buildGround() {
+  const W = 240, D = 190;
+  const g = new THREE.PlaneGeometry(W, D, 120, 95);
+  g.rotateX(-Math.PI / 2);
+  const noiseRng = mulberry32(MAP_SEED + 11);
+  // random value per grid cell, then blended for soft patches
+  const grid = []; for (let i = 0; i < 40 * 40; i++) grid.push(noiseRng());
+  const cell = (ix, iz) => grid[((iz % 40 + 40) % 40) * 40 + ((ix % 40 + 40) % 40)];
+  const smooth = (x, z) => {
+    const fx = Math.floor(x), fz = Math.floor(z), tx = x - fx, tz = z - fz;
+    const sx = tx * tx * (3 - 2 * tx), sz = tz * tz * (3 - 2 * tz);
+    const a = cell(fx, fz), b = cell(fx + 1, fz), c = cell(fx, fz + 1), d = cell(fx + 1, fz + 1);
+    return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+  };
+  const colors = [];
+  const c = new THREE.Color();
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    const n = smooth(x / 9 + 20, z / 9 + 20) * 0.7 + smooth(x / 3 + 5, z / 3 + 5) * 0.3;
+    c.setHSL(0.28 + (n - 0.5) * 0.04, 0.38, 0.17 + (n - 0.5) * 0.09);
+    colors.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  m.receiveShadow = true;
+  scene.add(m);
+}
+
+function buildRoadAndRiver() {
+  // River: muddy bank under the water ribbon
+  scene.add(buildRibbon(river.pts, CONFIG.river.halfWidth + 1.0, 0.03, 0x6b5436));
+  scene.add(buildRibbon(river.pts, CONFIG.river.halfWidth, 0.07, 0x3f8f7a));
+
+  // Road: split into pieces so there is no road under the bridges
+  const sections = [];
+  let cur = [];
+  for (let i = 0; i < roadPts.length; i++) {
+    if (roadInRiver[i]) { if (cur.length > 1) sections.push(cur); cur = []; }
+    else cur.push(roadPts[i]);
+  }
+  if (cur.length > 1) sections.push(cur);
+  for (const s of sections) {
+    scene.add(buildRibbon(s, CONFIG.road.halfWidth + 0.55, 0.05, 0x7e4e2a));   // darker edge
+    scene.add(buildRibbon(s, CONFIG.road.halfWidth, 0.09, 0xc07c48));          // clay road
+  }
+}
+
+// Wooden bridge over each river crossing
+function buildBridges() {
+  const wood1 = new THREE.MeshLambertMaterial({ color: 0x7a5230 });
+  const wood2 = new THREE.MeshLambertMaterial({ color: 0x694426 });
+  const rail = new THREE.MeshLambertMaterial({ color: 0x4a2f1a });
+  for (const b of bridges) {
+    const g = new THREE.Group();
+    const plankCount = Math.ceil(b.length / 0.7);
+    const plankLen = b.length / plankCount;
+    for (let i = 0; i < plankCount; i++) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.3, plankLen * 0.92), i % 2 ? wood1 : wood2);
+      plank.position.set(0, 0.3, -b.length / 2 + plankLen * (i + 0.5));
+      plank.castShadow = plank.receiveShadow = true;
+      g.add(plank);
+    }
+    for (const side of [-1, 1]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, b.length), rail);
+      r.position.set(side * 3.0, 1.3, 0); r.castShadow = true; g.add(r);
+      for (let z = -b.length / 2 + 0.5; z <= b.length / 2; z += 2.2) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.2, 0.28), rail);
+        post.position.set(side * 3.0, 0.8, z); post.castShadow = true; g.add(post);
+      }
+    }
+    g.position.copy(b.mid);
+    g.rotation.y = Math.atan2(b.tangent.x, b.tangent.z);
+    scene.add(g);
+  }
+}
+
+// Height of the road surface at a given distance along it (raised on bridges)
+function roadHeightAt(d) {
+  for (const b of bridges) {
+    if (d > b.d0 && d < b.d1) {
+      const edge = Math.min(d - b.d0, b.d1 - d);
+      return 0.45 * Math.min(1, edge / 1.5);
+    }
+  }
+  return 0.09;
+}
+
+// Dog den: the wooden hut the cats are trying to reach
+const endPoint = roadPts[roadPts.length - 1];
+const endTangent = new THREE.Vector3().subVectors(endPoint, roadPts[roadPts.length - 6]).setY(0).normalize();
+const denPos = endPoint.clone().addScaledVector(endTangent, 3.8);
+
+function buildDen() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: 0x7a5230 });
+  const woodDark = new THREE.MeshLambertMaterial({ color: 0x5a3b22 });
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0xa8412f, flatShading: true });
+
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(6, 3.2, 5), wood);
+  walls.position.y = 1.6;
+  walls.castShadow = walls.receiveShadow = true;
+  g.add(walls);
+  // vertical plank lines on the front
+  for (let i = -2; i <= 2; i++) {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.2, 0.1), woodDark);
+    s.position.set(i * 1.1, 1.6, 2.53); g.add(s);
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2.8, 4), roofMat);
+  roof.rotation.y = Math.PI / 4; roof.scale.set(1.0, 1, 0.86);
+  roof.position.y = 4.5; roof.castShadow = true; g.add(roof);
+  // door opening (an arch made from a box and a half cylinder)
+  const doorMat = new THREE.MeshLambertMaterial({ color: 0x14241a });
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.7, 0.2), doorMat);
+  door.position.set(0, 0.85, 2.55); g.add(door);
+  const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.2, 16, 1, false, 0, Math.PI), doorMat);
+  arch.rotation.x = Math.PI / 2; arch.rotation.z = Math.PI / 2;
+  arch.position.set(0, 1.7, 2.55); g.add(arch);
+  // bowl and bone out front
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.5, 0.35, 14), new THREE.MeshLambertMaterial({ color: 0xd9483b }));
+  bowl.position.set(3.6, 0.2, 3.2); bowl.castShadow = true; g.add(bowl);
+  const boneMat = new THREE.MeshLambertMaterial({ color: 0xf4ead2 });
+  const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.1, 8), boneMat);
+  bone.rotation.z = Math.PI / 2; bone.position.set(-3.6, 0.15, 3.2); g.add(bone);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const k = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), boneMat);
+    k.position.set(-3.6 + sx * 0.55, 0.15, 3.2 + sz * 0.1); g.add(k);
+  }
+
+  g.position.copy(denPos);
+  g.rotation.y = Math.atan2(-endTangent.x, -endTangent.z);   // door faces the end of the road
+  scene.add(g);
+}
+
+// Jungle dressing. Things that block building are stored in "blockers".
+const blockers = [];   // { x, z, r }
+
+function scatterNature() {
+  const r = mulberry32(MAP_SEED + 777);
+  const roadSub = roadPts.filter((_, i) => i % 3 === 0);
+  const riverSub = river.pts.filter((_, i) => i % 2 === 0);
+  const inMap = (x, z) => Math.abs(x) < HALF_W && Math.abs(z) < HALF_D;
+
+  // ---- Trees ----
+  const trees = [];
+  for (let tries = 0; tries < 9000 && trees.length < CONFIG.treeCount; tries++) {
+    const x = (r() - 0.5) * 210, z = (r() - 0.5) * 160;
+    const inside = inMap(x, z);
+    if (inside && r() > 0.72) continue;                      // dense jungle, but leave room to build
+    if (distToPoints(roadSub, x, z) < (inside ? 9 : 5)) continue;
+    if (distToPoints(riverSub, x, z) < (inside ? 8 : 5.5)) continue;
+    if (Math.hypot(x - denPos.x, z - denPos.z) < 11) continue;
+    const spacing = inside ? 4.8 : 3.4;
+    let clash = false;
+    for (const t of trees) { if ((t.x - x) ** 2 + (t.z - z) ** 2 < spacing * spacing) { clash = true; break; } }
+    if (clash) continue;
+    trees.push({ x, z, s: 0.65 + r() * 0.5, rot: r() * 6.28, tint: r(), ox: r() - 0.5, oz: r() - 0.5 });
+    if (inside) blockers.push({ x, z, r: 1.8 });
+  }
+  const n = trees.length;
+  const trunk = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.3, 0.45, 3.2, 6).translate(0, 1.6, 0),
+    new THREE.MeshLambertMaterial({ color: 0x5a3b22 }), n);
+  const clumpGeo = new THREE.IcosahedronGeometry(1, 1);
+  const clumpMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+  const clumps = [
+    { mesh: new THREE.InstancedMesh(clumpGeo, clumpMat, n), y: 3.7, size: 2.3 },
+    { mesh: new THREE.InstancedMesh(clumpGeo, clumpMat, n), y: 5.3, size: 1.8 },
+    { mesh: new THREE.InstancedMesh(clumpGeo, clumpMat, n), y: 6.6, size: 1.2 }
+  ];
+  const greens = [0x1f4a28, 0x2a5a2c, 0x35662c, 0x1a3f24, 0x3f6e30, 0x244f2a];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+  const col = new THREE.Color();
+  trees.forEach((t, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot);
+    pos.set(t.x, 0, t.z); sc.set(t.s, t.s, t.s);
+    trunk.setMatrixAt(i, m4.compose(pos, q, sc));
+    col.setHex(greens[Math.floor(t.tint * greens.length) % greens.length]);
+    clumps.forEach((c, k) => {
+      const sway = (k + 1) * 0.15;
+      pos.set(t.x + t.ox * sway * t.s, c.y * t.s, t.z + t.oz * sway * t.s);
+      const cs = c.size * t.s;
+      sc.set(cs, cs * 0.85, cs);
+      c.mesh.setMatrixAt(i, m4.compose(pos, q, sc));
+      c.mesh.setColorAt(i, col.clone().offsetHSL(0, 0, (k - 1) * 0.025));
+    });
+  });
+  [trunk, ...clumps.map(c => c.mesh)].forEach(m => { m.castShadow = true; m.receiveShadow = true; scene.add(m); });
+
+  // ---- Ferns: a few thin leaves fanned out, merged into one shape ----
+  const leaves = [];
+  for (let k = 0; k < 7; k++) {
+    const leaf = new THREE.ConeGeometry(0.16, 1.5, 4);
+    leaf.translate(0, 0.75, 0);
+    leaf.rotateX(1.05 + (k % 2) * 0.25);
+    leaf.rotateY(k * (Math.PI * 2 / 7));
+    leaves.push(leaf);
+  }
+  const fernGeo = mergeGeometries(leaves);
+  const fernCount = CONFIG.fernCount;
+  const ferns = new THREE.InstancedMesh(fernGeo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), fernCount);
+  const fernGreens = [0x3f7a34, 0x346a2e, 0x4f8a34, 0x2c5e2c];
+  let fi = 0;
+  for (let tries = 0; tries < 6000 && fi < fernCount; tries++) {
+    const x = (r() - 0.5) * 190, z = (r() - 0.5) * 140;
+    if (distToPoints(roadSub, x, z) < CONFIG.road.halfWidth + 1.4) continue;
+    if (distToPoints(riverSub, x, z) < CONFIG.river.halfWidth + 1.2) continue;
+    if (Math.hypot(x - denPos.x, z - denPos.z) < 7) continue;
+    const s = 0.8 + r() * 0.9;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28);
+    ferns.setMatrixAt(fi, m4.compose(pos.set(x, 0, z), q, sc.set(s, s, s)));
+    ferns.setColorAt(fi, col.setHex(fernGreens[Math.floor(r() * fernGreens.length)]));
+    fi++;
+  }
+  ferns.count = fi;
+  ferns.castShadow = true; scene.add(ferns);
+
+  // ---- Rocks ----
+  const rocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), CONFIG.rockCount);
+  const rockCols = [0x7a7468, 0x8a8478, 0x6a655a];
+  let ri = 0;
+  for (let tries = 0; tries < 4000 && ri < CONFIG.rockCount; tries++) {
+    const x = (r() - 0.5) * 150, z = (r() - 0.5) * 110;
+    if (distToPoints(roadSub, x, z) < CONFIG.road.halfWidth + 2.2) continue;
+    if (distToPoints(riverSub, x, z) < CONFIG.river.halfWidth + 1.8) continue;
+    if (Math.hypot(x - denPos.x, z - denPos.z) < 8) continue;
+    const s = 0.5 + r() * 1.0;
+    q.setFromEuler(new THREE.Euler(r() * 0.5, r() * 6.28, r() * 0.5));
+    rocks.setMatrixAt(ri, m4.compose(pos.set(x, s * 0.3, z), q, sc.set(s * 1.2, s * 0.8, s)));
+    rocks.setColorAt(ri, col.setHex(rockCols[Math.floor(r() * rockCols.length)]));
+    if (inMap(x, z) && s > 0.8) blockers.push({ x, z, r: s * 1.1 });
+    ri++;
+  }
+  rocks.count = ri;
+  rocks.castShadow = rocks.receiveShadow = true; scene.add(rocks);
+}
+
+
+// ---- Creepy atmosphere: hanging vines, glowing mushrooms, mossy ruins, fireflies ----
+let fireflies = null, fireflyBase = null;
+function buildMood() {
+  const r = mulberry32(MAP_SEED + 999);
+  const roadSub = roadPts.filter((_, i) => i % 3 === 0);
+  const riverSub = river.pts.filter((_, i) => i % 2 === 0);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+  const clear = (x, z, roadGap, riverGap) =>
+    distToPoints(roadSub, x, z) > roadGap && distToPoints(riverSub, x, z) > riverGap &&
+    Math.hypot(x - denPos.x, z - denPos.z) > 10;
+
+  // Mossy stone ruins: broken pillars and a cat statue
+  const stone = mat(0x6f776a), moss = mat(0x3f6a2c);
+  const ruinSpots = [];
+  for (let tries = 0; tries < 400 && ruinSpots.length < 6; tries++) {
+    const x = (r() - 0.5) * 100, z = (r() - 0.5) * 64;
+    if (!clear(x, z, 9, 8)) continue;
+    if (ruinSpots.some(p => Math.hypot(p.x - x, p.z - z) < 20)) continue;
+    ruinSpots.push({ x, z });
+  }
+  ruinSpots.forEach((p, k) => {
+    const g = new THREE.Group();
+    const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    if (k % 3 === 0) {
+      // cat statue on a block
+      add(new THREE.BoxGeometry(2.6, 1.0, 2.6), stone, 0, 0.5, 0);
+      add(new THREE.BoxGeometry(2.7, 0.15, 2.7), moss, 0, 1.0, 0);
+      add(new THREE.SphereGeometry(0.8, 10, 8), stone, 0, 1.9, 0).scale.set(1, 1.2, 0.9);
+      add(new THREE.SphereGeometry(0.5, 10, 8), stone, 0, 3.0, 0.1);
+      for (const sx of [-1, 1]) { const e = add(new THREE.ConeGeometry(0.22, 0.5, 4), stone, sx * 0.3, 3.5, 0.1); e.rotation.z = -sx * 0.2; }
+      blockers.push({ x: p.x, z: p.z, r: 2.4 });
+    } else {
+      // a ring of broken pillars and a low wall
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.57 + r(), h = 1.6 + r() * 2.4;
+        const px = Math.cos(a) * 2.6, pz = Math.sin(a) * 2.6;
+        add(new THREE.CylinderGeometry(0.55, 0.65, h, 7), stone, px, h / 2, pz);
+        add(new THREE.CylinderGeometry(0.58, 0.58, 0.14, 7), moss, px, h, pz);
+      }
+      add(new THREE.BoxGeometry(3.4, 0.7, 0.7), stone, 0, 0.35, 0).rotation.y = r() * 3;
+      blockers.push({ x: p.x, z: p.z, r: 3.6 });
+    }
+    g.position.set(p.x, 0, p.z);
+    g.rotation.y = r() * 6.28;
+    scene.add(g);
+  });
+
+  // Glowing mushrooms (flat bright colors so they look lit from inside)
+  const mushCount = 90;
+  const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.16, 0.7, 6).translate(0, 0.35, 0),
+    new THREE.MeshLambertMaterial({ color: 0xdcd6b8 }), mushCount);
+  const caps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.7, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }), mushCount);
+  const glows = new THREE.InstancedMesh(new THREE.CircleGeometry(1.6, 16).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false }), mushCount);
+  const capCols = [0x7dffb0, 0x7dffb0, 0xffb347, 0xe8ff7a];
+  const col = new THREE.Color();
+  let mi = 0;
+  for (let tries = 0; tries < 3000 && mi < mushCount; tries++) {
+    const x = (r() - 0.5) * 150, z = (r() - 0.5) * 100;
+    if (!clear(x, z, CONFIG.road.halfWidth + 2.0, CONFIG.river.halfWidth + 1.6)) continue;
+    const s = 0.8 + r() * 1.3;
+    q.identity();
+    stems.setMatrixAt(mi, m4.compose(pos.set(x, 0, z), q, sc.set(s, s, s)));
+    caps.setMatrixAt(mi, m4.compose(pos.set(x, 0, z), q, sc.set(s, s, s)));
+    glows.setMatrixAt(mi, m4.compose(pos.set(x, 0.14, z), q, sc.set(s, 1, s)));
+    col.setHex(capCols[Math.floor(r() * capCols.length)]);
+    caps.setColorAt(mi, col); glows.setColorAt(mi, col);
+    mi++;
+  }
+  stems.count = caps.count = glows.count = mi;
+  stems.castShadow = true;
+  scene.add(stems, caps, glows);
+
+  // Hanging vines under the tree clumps
+  const vineCount = 260;
+  const vines = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.03, 1, 4).translate(0, -0.5, 0),
+    new THREE.MeshLambertMaterial({ color: 0x2f5a2a }), vineCount);
+  let vi = 0;
+  for (let tries = 0; tries < 6000 && vi < vineCount; tries++) {
+    const x = (r() - 0.5) * 200, z = (r() - 0.5) * 150;
+    if (distToPoints(roadSub, x, z) < 6 || distToPoints(riverSub, x, z) < 5) continue;
+    const len = 2 + r() * 3;
+    vines.setMatrixAt(vi++, m4.compose(pos.set(x, 3.6 + r() * 1.5, z), q.identity(), sc.set(1, len, 1)));
+  }
+  vines.count = vi;
+  scene.add(vines);
+
+  // Fireflies: little glowing dots that drift around
+  const FF = 120;
+  fireflyBase = [];
+  const arr = new Float32Array(FF * 3);
+  for (let i = 0; i < FF; i++) {
+    const x = (r() - 0.5) * 120, z = (r() - 0.5) * 80, y = 1 + r() * 4;
+    fireflyBase.push({ x, y, z, ph: r() * 6.28, sp: 0.4 + r() * 0.8 });
+    arr.set([x, y, z], i * 3);
+  }
+  const fg = new THREE.BufferGeometry();
+  fg.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  fireflies = new THREE.Points(fg, new THREE.PointsMaterial({ color: 0xe8ff7a, size: 0.7, transparent: true, opacity: 0.95, depthWrite: false }));
+  fireflies.frustumCulled = false;
+  scene.add(fireflies);
+}
+
+function updateFireflies(t) {
+  if (!fireflies) return;
+  const a = fireflies.geometry.attributes.position;
+  fireflyBase.forEach((f, i) => {
+    a.setXYZ(i, f.x + Math.sin(t * f.sp + f.ph) * 2.2, f.y + Math.sin(t * f.sp * 1.7 + f.ph) * 0.6, f.z + Math.cos(t * f.sp * 0.9 + f.ph) * 2.2);
+  });
+  a.needsUpdate = true;
+  fireflies.material.opacity = 0.7 + Math.sin(t * 3) * 0.25;
+}
+
+buildGround();
+buildRoadAndRiver();
+buildBridges();
+buildDen();
+scatterNature();
+buildMood();
+
+/* =====================================================================
+   MODELS
+   Every character is built from simple shapes (spheres, cones, cylinders).
+   Convention: a model faces +z (its nose points along +z).
+   ===================================================================== */
+
+// Make a (stretchable) sphere mesh and put it in a parent group
+function addBall(parent, color, radius, x, y, z, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Mesh(sphereGeo, mat(color));
+  m.position.set(x, y, z);
+  m.scale.set(radius * sx, radius * sy, radius * sz);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// ----- Pomeranian model -----
+function buildPom(opts = {}) {
+  const fur = opts.fur ?? 0xe0913a;
+  const furDark = opts.furDark ?? 0xc27428;
+  const cream = opts.cream ?? 0xf4ead2;
+
+  const root = new THREE.Group();          // stays on the ground, turns to face the target
+  const body = new THREE.Group();          // hops up and down inside the root
+  root.add(body);
+
+  // fluffy body: a cluster of overlapping balls
+  addBall(body, fur, 0.95, 0, 0.95, 0, 1.0, 0.9, 1.1);
+  addBall(body, furDark, 0.7, 0.55, 0.85, -0.2);
+  addBall(body, furDark, 0.7, -0.55, 0.85, -0.2);
+  addBall(body, fur, 0.75, 0, 0.8, -0.55);
+  // chest ruff
+  addBall(body, cream, 0.62, 0, 1.15, 0.65);
+  // front feet and back feet
+  for (const sx of [-1, 1]) {
+    addBall(body, cream, 0.3, sx * 0.45, 0.22, 0.6, 1, 0.8, 1.3);
+    addBall(body, cream, 0.3, sx * 0.5, 0.22, -0.45, 1, 0.8, 1.3);
+  }
+  // head group (so it can tilt later)
+  const head = new THREE.Group();
+  head.position.set(0, 1.95, 0.5);
+  body.add(head);
+  addBall(head, fur, 0.72, 0, 0, 0);
+  // cheek fluff
+  addBall(head, cream, 0.38, 0.4, -0.2, 0.2);
+  addBall(head, cream, 0.38, -0.4, -0.2, 0.2);
+  // snout, nose, eyes
+  addBall(head, cream, 0.3, 0, -0.15, 0.62, 1, 0.85, 1);
+  addBall(head, 0x0e1510, 0.12, 0, -0.03, 0.88);
+  for (const sx of [-1, 1]) {
+    addBall(head, 0x0e1510, 0.1, sx * 0.28, 0.14, 0.6);
+    addBall(head, 0xf4ead2, 0.035, sx * 0.3, 0.19, 0.67);
+  }
+  // pointy ears
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(coneGeo, mat(furDark));
+    ear.scale.set(0.36, 0.7, 0.3);
+    ear.position.set(sx * 0.4, 0.68, 0.0);
+    ear.rotation.z = -sx * 0.28;
+    ear.castShadow = true;
+    head.add(ear);
+  }
+  // tail puff, curled up over the back
+  const tail = new THREE.Group();
+  tail.position.set(0, 1.3, -0.95);
+  body.add(tail);
+  addBall(tail, cream, 0.62, 0, 0.35, -0.1);
+  addBall(tail, cream, 0.5, 0, 0.8, 0.1);
+
+  // optional hat/accessory is added by later Pom types
+  return { root, body, head, tail };
+}
+
+// ----- Tabby cat model -----
+function buildTabby() {
+  const fur = 0xb27a3e, stripe = 0x5a3b22, pink = 0xd98a8a;
+  const root = new THREE.Group();
+  const model = new THREE.Group();          // scaled copy of everything
+  root.add(model);
+  const body = new THREE.Group();           // bobs while walking
+  model.add(body);
+
+  // stretched body ball with dark stripe rings that follow its shape
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.95, 0);
+  torso.scale.set(0.55, 0.5, 1.0);
+  body.add(torso);
+  const torsoBall = new THREE.Mesh(sphereGeo, mat(fur));
+  torsoBall.castShadow = true;
+  torso.add(torsoBall);
+  for (const z of [-0.45, -0.1, 0.25]) {
+    const ringR = Math.sqrt(1 - z * z) * 1.01;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.085, 6, 20), mat(stripe));
+    ring.position.z = z;
+    torso.add(ring);
+  }
+  // head
+  const head = new THREE.Group();
+  head.position.set(0, 1.25, 0.95);
+  body.add(head);
+  addBall(head, fur, 0.44, 0, 0, 0, 1.05, 0.95, 1);
+  addBall(head, 0xf4ead2, 0.2, 0, -0.14, 0.34, 1.2, 0.8, 1);   // muzzle
+  addBall(head, pink, 0.065, 0, -0.06, 0.52);                  // nose
+  for (const sx of [-1, 1]) {
+    addBall(head, 0xd6c23c, 0.1, sx * 0.18, 0.1, 0.36);
+    addBall(head, 0x0e1510, 0.05, sx * 0.18, 0.1, 0.44, 0.6, 1.4, 0.6);
+    const ear = new THREE.Mesh(coneGeo, mat(fur));
+    ear.scale.set(0.3, 0.42, 0.2);
+    ear.position.set(sx * 0.27, 0.46, -0.02);
+    ear.rotation.z = -sx * 0.18;
+    ear.castShadow = true;
+    head.add(ear);
+    const inner = new THREE.Mesh(coneGeo, mat(pink));
+    inner.scale.set(0.15, 0.25, 0.1);
+    inner.position.set(sx * 0.27, 0.43, 0.06);
+    inner.rotation.z = -sx * 0.18;
+    head.add(inner);
+  }
+  // tail: a cylinder that pivots at the rump so it can sway
+  const tail = new THREE.Group();
+  tail.position.set(0, 1.0, -0.95);
+  tail.rotation.x = -0.75;
+  const tailMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 1.3, 6).translate(0, 0.65, 0), mat(fur));
+  tailMesh.castShadow = true;
+  tail.add(tailMesh);
+  const tailTip = new THREE.Mesh(sphereGeo, mat(stripe));
+  tailTip.scale.setScalar(0.11); tailTip.position.y = 1.3;
+  tail.add(tailTip);
+  body.add(tail);
+  // legs: pivot at the hip so they can swing
+  const legs = [];
+  for (const [lx, lz] of [[0.26, 0.55], [-0.26, 0.55], [0.26, -0.55], [-0.26, -0.55]]) {
+    const leg = new THREE.Group();
+    leg.position.set(lx, 0.7, lz);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.7, 6).translate(0, -0.35, 0), mat(fur));
+    m.castShadow = true;
+    leg.add(m);
+    addBall(leg, 0xf4ead2, 0.12, 0, -0.68, 0.04, 1, 0.7, 1.3);
+    root.add(leg);
+    legs.push(leg);
+  }
+  return { root, model, body, head, tail, legs };
+}
+
+/* =====================================================================
+   ENEMIES
+   ===================================================================== */
+const barGeoBg = new THREE.PlaneGeometry(2.0, 0.34);
+const barGeoFg = new THREE.PlaneGeometry(1.8, 0.2).translate(0.9, 0, 0);
+const barBgMat = new THREE.MeshBasicMaterial({ color: 0x0e1510, depthTest: false });
+const barFgMats = {
+  good: new THREE.MeshBasicMaterial({ color: 0x6b9b3a, depthTest: false }),
+  mid: new THREE.MeshBasicMaterial({ color: 0xf2b53a, depthTest: false }),
+  low: new THREE.MeshBasicMaterial({ color: 0xd9483b, depthTest: false })
+};
+
+function spawnEnemy(typeKey, hpMul) {
+  const type = ENEMY_TYPES[typeKey];
+  const parts = buildTabby();
+  parts.model.scale.setScalar(type.scale);
+  scene.add(parts.root);
+
+  // health bar that always faces the camera
+  const bar = new THREE.Group();
+  const bg = new THREE.Mesh(barGeoBg, barBgMat);
+  const fg = new THREE.Mesh(barGeoFg, barFgMats.good);
+  fg.position.set(-0.9, 0, 0.01);
+  bg.renderOrder = 10; fg.renderOrder = 11;
+  bar.add(bg, fg);
+  bar.visible = false;
+  scene.add(bar);
+
+  const enemy = {
+    type, parts, bar, barFill: fg,
+    dist: 0,                              // how far along the road (world units)
+    hp: type.hp * hpMul, maxHp: type.hp * hpMul,
+    speed: type.speed,
+    phase: Math.random() * 6.28,          // so cats do not all walk in sync
+    heading: 0,
+    dead: false,
+    pos: new THREE.Vector3()
+  };
+  placeEnemyOnRoad(enemy, 0);
+  enemies.push(enemy);       // add to the enemies array
+  return enemy;
+}
+
+// Put a cat at its road distance and point it along the road
+function placeEnemyOnRoad(e, dt) {
+  const f = Math.min(e.dist / road.step, roadPts.length - 1.001);
+  const i = Math.floor(f), t = f - i;
+  const a = roadPts[i], b = roadPts[Math.min(i + 1, roadPts.length - 1)];
+  e.pos.set(a.x + (b.x - a.x) * t, roadHeightAt(e.dist), a.z + (b.z - a.z) * t);
+  const c = roadPts[Math.min(i + 3, roadPts.length - 1)], d = roadPts[Math.max(i - 2, 0)];
+  const target = Math.atan2(c.x - d.x, c.z - d.z);
+  // turn smoothly (shortest way around)
+  let diff = target - e.heading;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  e.heading += dt > 0 ? diff * Math.min(1, dt * 10) : diff;
+  e.parts.root.position.copy(e.pos);
+  e.parts.root.rotation.y = e.heading;
+}
+
+function updateEnemies(dt, time) {
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    e.dist += e.speed * dt;
+
+    // reached the den: the player loses lives
+    if (e.dist >= road.length - 0.5) {
+      loseLives(e.type.rank);
+      removeEnemy(e);
+      continue;
+    }
+    placeEnemyOnRoad(e, dt);
+
+    // walking animation: bob up and down, swing legs, sway tail
+    const w = time * e.speed * 1.9 + e.phase;
+    const p = e.parts;
+    p.body.position.y = Math.abs(Math.sin(w)) * 0.12;
+    p.head.rotation.z = Math.sin(w) * 0.05;
+    p.legs.forEach((leg, k) => { leg.rotation.x = Math.sin(w + (k === 0 || k === 3 ? 0 : Math.PI)) * 0.7; });
+    p.tail.rotation.z = Math.sin(time * 4 + e.phase) * 0.45;
+
+    // health bar
+    e.bar.visible = e.hp < e.maxHp;
+    e.bar.position.set(e.pos.x, e.pos.y + 3.5, e.pos.z);
+    e.bar.quaternion.copy(camera.quaternion);
+  }
+}
+
+function removeEnemy(e) {
+  e.dead = true;
+  scene.remove(e.parts.root);
+  scene.remove(e.bar);
+  const i = enemies.indexOf(e);
+  if (i >= 0) enemies.splice(i, 1);
+}
+
+function damageEnemy(e, amount) {
+  if (e.dead) return;
+  e.hp -= amount;
+  const ratio = Math.max(0, e.hp / e.maxHp);
+  e.barFill.scale.x = Math.max(ratio, 0.001);
+  e.barFill.material = ratio > 0.5 ? barFgMats.good : ratio > 0.25 ? barFgMats.mid : barFgMats.low;
+  if (e.hp <= 0) {
+    gold += e.type.reward;
+    spawnFloater(e.pos, '+$' + e.type.reward);
+    catsStopped++;
+    removeEnemy(e);
+  }
+}
+
+// Floating "+$10" text at the spot where a cat was stopped
+function spawnFloater(worldPos, text) {
+  const v = worldPos.clone(); v.y += 2.5;
+  v.project(camera);
+  const d = document.createElement('div');
+  d.className = 'floater';
+  d.textContent = text;
+  d.style.left = ((v.x + 1) / 2 * window.innerWidth) + 'px';
+  d.style.top = ((1 - v.y) / 2 * window.innerHeight) + 'px';
+  el('hud').appendChild(d);
+  setTimeout(() => d.remove(), 950);
+}
+
+function loseLives(n) {
+  lives = Math.max(0, lives - n);
+  const el = document.getElementById('livesStat');
+  el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
+  if (lives <= 0 && !gameOver) endGame(false);
+}
+
+/* =====================================================================
+   TOWERS
+   ===================================================================== */
+function placeTower(typeKey, x, z) {
+  const type = TOWER_TYPES[typeKey];
+  if (gold < type.cost) return { ok: false, reason: 'Need ' + type.cost + ' gold for a ' + type.name + '.' };
+  const check = checkPlacement(typeKey, x, z);
+  if (!check.ok) return check;
+
+  const parts = buildPom();
+  parts.root.scale.setScalar(type.scale);
+  parts.root.position.set(x, 0, z);
+  parts.root.rotation.y = Math.random() * 6.28;
+  scene.add(parts.root);
+
+  const tower = {
+    type, parts, x, z,
+    cooldown: 0.3,
+    hop: 1,                    // hop timer (0..1), 1 means "not hopping"
+    heading: parts.root.rotation.y,
+    popT: 0,                   // little grow-in animation when placed
+    kills: 0
+  };
+  towers.push(tower);
+  gold -= type.cost;
+  return { ok: true, tower };
+}
+
+// Can a tower of this type stand at (x, z)? Returns { ok, reason }
+function checkPlacement(typeKey, x, z) {
+  const type = TOWER_TYPES[typeKey];
+  if (Math.abs(x) > HALF_W - 3 || Math.abs(z) > HALF_D - 3) return { ok: false, reason: 'That spot is outside the jungle.' };
+  if (distToRoad(x, z) < CONFIG.road.halfWidth + 0.55 + type.footprint) return { ok: false, reason: 'Cats walk here. Build beside the road.' };
+  if (distToRiver(x, z) < CONFIG.river.halfWidth + 1.0 + type.footprint) return { ok: false, reason: 'Too wet. Poms stay out of the river.' };
+  if (Math.hypot(x - denPos.x, z - denPos.z) < 7.5) return { ok: false, reason: 'Keep clear of the den.' };
+  for (const t of towers) {
+    if (Math.hypot(t.x - x, t.z - z) < type.footprint + t.type.footprint + 0.6) return { ok: false, reason: 'Another Pom is already standing there.' };
+  }
+  for (const b of blockers) {
+    if (Math.hypot(b.x - x, b.z - z) < b.r + type.footprint * 0.7) return { ok: false, reason: 'A tree or rock is in the way.' };
+  }
+  return { ok: true };
+}
+
+// Pick the enemy to shoot: the one furthest along the road inside range ("First")
+function findTarget(tower) {
+  let best = null;
+  const r2 = tower.type.range * tower.type.range;
+  for (const e of enemies) {
+    const dx = e.pos.x - tower.x, dz = e.pos.z - tower.z;
+    if (dx * dx + dz * dz <= r2 && (!best || e.dist > best.dist)) best = e;
+  }
+  return best;
+}
+
+function updateTowers(dt, time) {
+  for (const t of towers) {
+    t.cooldown -= dt;
+    const target = findTarget(t);
+
+    // turn to face the target
+    if (target) {
+      const want = Math.atan2(target.pos.x - t.x, target.pos.z - t.z);
+      let diff = want - t.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      t.heading += diff * Math.min(1, dt * 12);
+      t.parts.root.rotation.y = t.heading;
+      if (t.cooldown <= 0) {
+        fireBark(t, target);
+        t.cooldown = t.type.fireDelay;
+        t.hop = 0;
+      }
+    }
+
+    // animation: hop when firing, gentle breathing, wagging tail, pop-in when new
+    if (t.hop < 1) t.hop = Math.min(1, t.hop + dt / 0.28);
+    t.parts.body.position.y = Math.sin(t.hop * Math.PI) * 0.7;
+    t.parts.body.scale.set(1, 1 + Math.sin(time * 2.2 + t.x) * 0.012, 1);
+    t.parts.tail.rotation.z = Math.sin(time * 5 + t.z) * 0.12;
+    if (t.popT < 1) {
+      t.popT = Math.min(1, t.popT + dt / 0.25);
+      const s = t.type.scale * (0.6 + 0.4 * Math.sin(t.popT * Math.PI / 2) + Math.sin(t.popT * Math.PI) * 0.12);
+      t.parts.root.scale.setScalar(s);
+    }
+  }
+}
+
+/* =====================================================================
+   PROJECTILES
+   The Barker Pom shoots bark rings: pulses that fly at a cat.
+   ===================================================================== */
+const ringGeos = [
+  new THREE.TorusGeometry(0.5, 0.09, 6, 24),
+  new THREE.TorusGeometry(0.75, 0.09, 6, 24),
+  new THREE.TorusGeometry(1.0, 0.09, 6, 24)
+];
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.95 });
+
+function fireBark(tower, target) {
+  const group = new THREE.Group();
+  ringGeos.forEach((g, i) => {
+    const ring = new THREE.Mesh(g, ringMat);
+    ring.position.z = -i * 0.55;
+    group.add(ring);
+  });
+  const fwd = new THREE.Vector3(Math.sin(tower.heading), 0, Math.cos(tower.heading));
+  const s = tower.type.scale;
+  group.position.set(tower.x + fwd.x * 1.4 * s, 2.5 * s, tower.z + fwd.z * 1.4 * s);
+  scene.add(group);
+  projectiles.push({
+    group, target, damage: tower.type.damage, speed: tower.type.projectileSpeed,
+    aim: new THREE.Vector3(), traveled: 0, tower
+  });
+}
+
+function updateProjectiles(dt) {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    // keep chasing the cat while it is alive, otherwise fly to where it was
+    if (!p.target.dead) p.aim.set(p.target.pos.x, p.target.pos.y + 1.4, p.target.pos.z);
+    else if (p.aim.lengthSq() === 0) { scene.remove(p.group); projectiles.splice(i, 1); continue; }
+
+    const dir = p.aim.clone().sub(p.group.position);
+    const dist = dir.length();
+    const move = p.speed * dt;
+    if (dist <= move + 0.6) {
+      if (!p.target.dead) {
+        const before = enemies.length;
+        damageEnemy(p.target, p.damage);
+        if (enemies.length < before) p.tower.kills++;
+      }
+      scene.remove(p.group);
+      projectiles.splice(i, 1);
+      continue;
+    }
+    dir.divideScalar(dist);
+    p.group.position.addScaledVector(dir, move);
+    p.group.lookAt(p.group.position.clone().add(dir));
+    p.traveled += move;
+    p.group.scale.setScalar(Math.min(0.7 + p.traveled * 0.06, 2.0));
+  }
+}
+
+/* =====================================================================
+   INPUT
+   Mouse, wheel and keyboard. Left click is for game actions only.
+   ===================================================================== */
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const mouse = new THREE.Vector2();
+const mouseGround = new THREE.Vector3();
+let mouseOnCanvas = false;
+const keys = {};
+let rightDrag = null;     // { x, y, moved } while the right button is held
+
+function updateMouseGround() {
+  raycaster.setFromCamera(mouse, camera);
+  return raycaster.ray.intersectPlane(groundPlane, mouseGround);
+}
+
+const canvas = renderer.domElement;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('pointermove', e => {
+  mouseOnCanvas = e.target === canvas;
+  mouse.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  if (rightDrag) {
+    const dx = e.clientX - rightDrag.x, dy = e.clientY - rightDrag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) rightDrag.moved = true;
+    // convert screen pixels to ground units so the ground follows the mouse
+    const perPixel = 2 * camDist * Math.tan(THREE.MathUtils.degToRad(CONFIG.camera.fov / 2)) / window.innerHeight;
+    camTarget.x -= dx * perPixel;
+    camTarget.z -= dy * perPixel / Math.sin(camPitch);
+    rightDrag.x = e.clientX; rightDrag.y = e.clientY;
+  }
+});
+
+canvas.addEventListener('pointerdown', e => {
+  mouse.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  if (e.button === 2) {
+    rightDrag = { x: e.clientX, y: e.clientY, moved: false };
+  } else if (e.button === 0) {
+    if (!updateMouseGround()) return;
+    if (placingType) tryPlaceAtMouse();
+    else selectTowerAt(mouseGround.x, mouseGround.z);
+  }
+});
+
+window.addEventListener('pointerup', e => {
+  if (e.button === 2 && rightDrag) {
+    // a right click without dragging cancels placing
+    if (!rightDrag.moved && placingType) cancelPlacing();
+    rightDrag = null;
+  }
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  camDistGoal = THREE.MathUtils.clamp(camDistGoal * Math.exp(e.deltaY * 0.0012), CONFIG.camera.minDist, CONFIG.camera.maxDist);
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Escape') { cancelPlacing(); deselectTower(); }
+  if (e.code === 'Space') { e.preventDefault(); playPressed(); }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function moveCameraWithKeys(dt) {
+  const speed = camDist * CONFIG.camera.keySpeed * dt;
+  if (keys.KeyW || keys.ArrowUp) camTarget.z -= speed;
+  if (keys.KeyS || keys.ArrowDown) camTarget.z += speed;
+  if (keys.KeyA || keys.ArrowLeft) camTarget.x -= speed;
+  if (keys.KeyD || keys.ArrowRight) camTarget.x += speed;
+}
+
+function tryPlaceAtMouse() {
+  const res = placeTower(placingType.key, mouseGround.x, mouseGround.z);
+  if (!res.ok) { showToast(res.reason, true); return; }
+  cancelPlacing();
+  selectTower(res.tower);
+}
+
+function selectTowerAt(x, z) {
+  let hit = null, best = 2.6;
+  for (const t of towers) {
+    const d = Math.hypot(t.x - x, t.z - z);
+    if (d < best) { best = d; hit = t; }
+  }
+  if (hit) selectTower(hit); else deselectTower();     // clicking empty ground deselects
+}
+function selectTower(t) {
+  selectedTower = t;
+  showRange(t.x, t.z, t.type.range, true);
+}
+function deselectTower() {
+  selectedTower = null;
+  if (!placingType) hideRange();
+}
+
+/* ----- Placement ghost + range ring ----- */
+let ghost = null;            // see-through Pom that follows the mouse
+const rangeRing = new THREE.Group();
+const rangeDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.16, depthWrite: false }));
+const rangeEdge = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 64).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.95, depthWrite: false }));
+rangeDisc.position.y = 0.16; rangeEdge.position.y = 0.17;
+rangeRing.add(rangeDisc, rangeEdge);
+rangeRing.visible = false;
+scene.add(rangeRing);
+
+function showRange(x, z, r, valid) {
+  rangeRing.visible = true;
+  rangeRing.position.set(x, 0, z);
+  rangeRing.scale.set(r, 1, r);
+  const c = valid ? 0xf4ead2 : 0xd9483b;
+  rangeDisc.material.color.setHex(c);
+  rangeEdge.material.color.setHex(c);
+}
+function hideRange() { rangeRing.visible = false; }
+
+function startPlacing(typeKey) {
+  const type = TOWER_TYPES[typeKey];
+  if (gold < type.cost) { showToast('Need ' + type.cost + ' gold for a ' + type.name + '.', true); return; }
+  cancelPlacing();
+  deselectTower();
+  placingType = type;
+  const parts = buildPom();
+  parts.root.scale.setScalar(type.scale);
+  // make every material see-through (clone so the real Poms are not affected)
+  parts.root.traverse(o => {
+    if (o.isMesh) {
+      o.material = o.material.clone();
+      o.material.transparent = true; o.material.opacity = 0.62;
+      o.castShadow = false;
+    }
+  });
+  ghost = parts.root;
+  ghost.visible = false;
+  scene.add(ghost);
+  showToast('Click the ground to place a ' + type.name + '. Right-click or Esc to cancel.');
+  refreshShop();
+}
+
+function cancelPlacing() {
+  if (!placingType) return;
+  placingType = null;
+  if (ghost) { scene.remove(ghost); ghost = null; }
+  if (!selectedTower) hideRange();
+  hideToast();
+  refreshShop();
+}
+
+function updateGhost() {
+  if (!placingType || !ghost) return;
+  if (!mouseOnCanvas || !updateMouseGround()) { ghost.visible = false; hideRange(); return; }
+  const check = checkPlacement(placingType.key, mouseGround.x, mouseGround.z);
+  ghost.visible = true;
+  ghost.position.set(mouseGround.x, 0, mouseGround.z);
+  ghost.traverse(o => { if (o.isMesh) o.material.emissive.setHex(check.ok ? 0x000000 : 0xd9483b); });
+  showRange(mouseGround.x, mouseGround.z, placingType.range, check.ok);
+}
+
+/* =====================================================================
+   UI
+   HUD text, shop cards, play button, messages.
+   ===================================================================== */
+const el = id => document.getElementById(id);
+const hud = { lives: -1, gold: -1, round: -1, label: '' };
+
+// Quick scale "bump" on a number when it changes
+function bump(id) {
+  const n = el(id);
+  n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump');
+}
+
+// Flat SVG portrait of a Pom for the shop card
+function pomPortrait() {
+  return '<svg class="portrait" viewBox="0 0 80 80">' +
+    '<circle cx="58" cy="30" r="12" fill="#f4ead2" stroke="#2a1a10" stroke-width="3"/>' +
+    '<ellipse cx="38" cy="56" rx="24" ry="19" fill="#e0913a" stroke="#2a1a10" stroke-width="3"/>' +
+    '<path d="M22 28 L26 8 L38 22 Z" fill="#c27428" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/>' +
+    '<path d="M56 28 L52 8 L40 22 Z" fill="#c27428" stroke="#2a1a10" stroke-width="3" stroke-linejoin="round"/>' +
+    '<circle cx="39" cy="34" r="19" fill="#e0913a" stroke="#2a1a10" stroke-width="3"/>' +
+    '<ellipse cx="39" cy="42" rx="10" ry="8" fill="#f4ead2"/>' +
+    '<circle cx="39" cy="39" r="3.2" fill="#0e1510"/>' +
+    '<circle cx="31" cy="31" r="2.8" fill="#0e1510"/><circle cx="47" cy="31" r="2.8" fill="#0e1510"/>' +
+    '</svg>';
+}
+const coinSvg = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="#f2b53a" stroke="#2a1a10" stroke-width="4"/><rect x="17.5" y="12" width="5" height="16" rx="1" fill="#a8693a"/></svg>';
+
+// Put one of our own constant SVG strings into an element (never used with variable data)
+function setStaticSvg(parent, svgConst) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = svgConst;
+  parent.appendChild(wrap.firstChild);
+}
+
+function buildShop() {
+  const box = el('cards');
+  box.replaceChildren();
+  for (const key of Object.keys(TOWER_TYPES)) {
+    const t = TOWER_TYPES[key];
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.key = key;
+    setStaticSvg(card, pomPortrait());
+    const name = document.createElement('div');
+    name.className = 'name'; name.textContent = t.name;
+    const price = document.createElement('div');
+    price.className = 'price';
+    setStaticSvg(price, coinSvg);
+    const amount = document.createElement('span');
+    amount.textContent = t.cost;
+    price.appendChild(amount);
+    card.append(name, price);
+    card.addEventListener('click', () => startPlacing(key));
+    box.appendChild(card);
+  }
+}
+
+// Update which cards are dimmed (can't afford) or highlighted (being placed)
+function refreshShop() {
+  document.querySelectorAll('.card').forEach(card => {
+    const t = TOWER_TYPES[card.dataset.key];
+    card.classList.toggle('broke', gold < t.cost);
+    card.classList.toggle('selected', !!placingType && placingType.key === t.key);
+  });
+}
+
+function updateHud() {
+  if (hud.lives !== lives) { hud.lives = lives; el('livesVal').textContent = lives; bump('livesVal'); }
+  if (hud.gold !== gold) { hud.gold = gold; el('goldVal').textContent = gold; bump('goldVal'); refreshShop(); }
+  const shown = Math.min(waveActive ? round : round + 1, CONFIG.totalRounds);
+  if (hud.round !== shown) {
+    hud.round = shown;
+    el('roundVal').textContent = shown;
+    bump('roundVal');
+  }
+  const label = waveActive ? (timeScale === 2 ? 'Fast 2x' : 'Speed 1x') : 'Round ' + shown;
+  if (hud.label !== label) { hud.label = label; el('playLabel').textContent = label; }
+  el('playBtn').classList.toggle('running', waveActive);
+  el('playBtn').classList.toggle('fast', waveActive && timeScale === 2);
+}
+
+let toastTimer = 0;
+function showToast(text, bad = false) {
+  const t = el('toast');
+  t.textContent = text;
+  t.classList.toggle('bad', bad);
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, bad ? 1800 : 3500);
+}
+function hideToast() { el('toast').classList.remove('show'); }
+
+function endGame(won) {
+  gameOver = !won; victory = won;
+  running = false;
+  const m = el('endMsg');
+  m.style.display = 'block';
+  m.textContent = won
+    ? 'All ' + CONFIG.totalRounds + ' rounds cleared. The den is safe. Cats stopped: ' + catsStopped + '. Reload to play again.'
+    : 'The den has fallen at round ' + round + '. Cats stopped: ' + catsStopped + '. Reload to play again.';
+}
+
+// The big round button: starts the round, or toggles fast-forward while a round runs
+function playPressed() {
+  if (gameOver || victory) return;
+  if (waveActive) timeScale = timeScale === 1 ? 2 : 1;
+  else startWave();
+}
+el('playBtn').addEventListener('click', playPressed);
+window.addEventListener('contextmenu', e => e.preventDefault());
+
+/* =====================================================================
+   GAME LOOP
+   ===================================================================== */
+// Build the 30-round table from the numbers in CONFIG.waves
+function buildWaveTable() {
+  const w = CONFIG.waves;
+  for (let r = 1; r <= CONFIG.totalRounds; r++) {
+    WAVES.push({
+      round: r,
+      type: 'tabby',
+      count: Math.round(w.baseCount + (r - 1) * w.countPerRound),
+      gap: Math.max(w.minGap, w.baseGap - (r - 1) * w.gapShrink),   // seconds between cats
+      hpMul: 1 + (r - 1) * w.hpGrowth
+    });
+  }
+}
+
+function startWave() {
+  if (waveActive || gameOver || victory) return;
+  round++;
+  currentWave = WAVES[round - 1];
+  spawnLeft = currentWave.count;
+  spawnTimer = 0;
+  waveActive = true;
+  showBanner('Round ' + round);
+}
+
+function showBanner(text) {
+  const b = el('banner');
+  b.textContent = text;
+  b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
+}
+
+function updateWave(dt) {
+  if (!waveActive) return;
+  if (spawnLeft > 0) {
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnEnemy(currentWave.type, currentWave.hpMul);
+      spawnLeft--;
+      spawnTimer = currentWave.gap;
+    }
+  } else if (enemies.length === 0) {
+    // round finished: pay the end-of-round bonus
+    waveActive = false;
+    gold += CONFIG.rewards.roundBonusBase + round * CONFIG.rewards.roundBonusPerRound;
+    if (round >= CONFIG.totalRounds && !gameOver) endGame(true);
+  }
+}
+
+// One step of the game (no drawing). Also used by the automatic tests.
+let gameTime = 0;
+function update(dt) {
+  gameTime += dt;
+  updateWave(dt);
+  updateEnemies(dt, gameTime);
+  updateTowers(dt, gameTime);
+  updateProjectiles(dt);
+  updateFireflies(gameTime);
+}
+
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  moveCameraWithKeys(dt);
+  camDist += (camDistGoal - camDist) * Math.min(1, dt * 10);
+  updateCamera();
+  if (running) for (let i = 0; i < timeScale; i++) update(dt);
+  updateGhost();
+  updateHud();
+  renderer.render(scene, camera);
+  if (running) requestAnimationFrame(frame);
+  else updateHud();
+}
+
+buildWaveTable();
+buildShop();
+refreshShop();
+updateCamera();
+updateHud();
+requestAnimationFrame(frame);
+
+// Handy hooks for the automatic test scripts (not used by the game itself)
+window.__game = {
+  CONFIG, enemies, towers, projectiles, road, river, bridges, denPos, camera, camTarget,
+  placeTower, checkPlacement, startWave, startPlacing, update, spawnEnemy,
+  get state() { return { gold, lives, round, waveActive, catsStopped, gameOver, victory, placing: !!placingType }; },
+  setCam(x, z, d) { camTarget.set(x, 0, z); camDist = camDistGoal = d; updateCamera(); },
+  setGold(g) { gold = g; }
+};
+</script>
+</body>
+</html>
