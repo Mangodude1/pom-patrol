@@ -2,9 +2,9 @@
 
 Version 1.0 — Effective 1 December 2026
 
-## Trademark and no affiliation
+## About the game
 
-Pom Patrol: Jungle Defense is a free browser game. It is inspired by the tower defense genre, including Bloons TD 6. Bloons TD 6 is a trademark of Ninja Kiwi. Pom Patrol is not affiliated with, sponsored by, or endorsed by Ninja Kiwi. No assets from Bloons TD 6 or Ninja Kiwi are used in this game.
+Pom Patrol: Jungle Defense is a free browser tower defense game. All of its content is original.
 
 ## Original content
 

@@ -67,10 +67,6 @@ The game has 30 rounds.
 - [Security Policy](SECURITY.md)
 - [License (MIT)](LICENSE)
 
-## No affiliation
-
-Pom Patrol is not affiliated with or endorsed by Ninja Kiwi. Bloons TD 6 is their trademark. No assets from Bloons TD 6 are used. See [LEGAL.md](LEGAL.md).
-
 ## Feedback
 
 Open an issue on this project's GitHub repository.

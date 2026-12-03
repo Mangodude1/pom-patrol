@@ -19,17 +19,17 @@ that walk a long, unpredictable, curving road through the jungle.
 - Icons: draw them yourself (inline SVG silhouettes or small canvas renders of the 3D models). No external icon images.
 
 ## ART DIRECTION UPDATE (from the user, overrides anything below)
-- The UI must be BRIGHT and COLORFUL like Bloons TD6: cheerful, saturated, chunky, toy-like. Nothing dark or gloomy in the UI.
+- The UI must be BRIGHT and COLORFUL: cheerful, saturated, chunky, toy-like. Nothing dark or gloomy in the UI.
   UI panels: warm light wood / bright sky / sunny colors, thick dark outlines, hard drop shadows, chunky rounded buttons.
   UI palette (CSS vars):
   --ui-wood #c98a4b  --ui-wood-dark #8a5428  --ui-panel #f6e3b4 (cream card)  --ui-sky #3fb6e8 (bright blue panels/buttons OK, flat only)
   --ui-lime #8fd14f (go / play / affordable)  --ui-orange #ff9a2e  --ui-gold #ffd23f  --ui-red #e8483b  --ui-ink #2a1a10 (outlines)  --ui-white #fffaf0
-  Still: NO gradients of any kind, no purple, no emojis, no default fonts. Flat fills + thick outlines + hard shadows = the Bloons look.
+  Still: NO gradients of any kind, no purple, no emojis, no default fonts. Flat fills + thick outlines + hard shadows = the look.
 - The MAP can be creepy and mysterious: dense dark jungle, low-lying green-grey fog, twisted trees with hanging vines, glowing mushrooms, drifting fireflies, old mossy stone ruins/statues, dim filtered light. But keep the road and the units readable (cats and Poms must pop against the ground, the road a lighter clay).
 - The contrast (bright toy UI over a mysterious jungle) is the intended style.
 
-## BTD6-style UI details (Opus, from research + general knowledge; original art only)
-- Top-left: lives and cash as big white Lilita One numbers with a thick dark outline, each with a flat icon to its left; no panel behind them, just floating outlined text over the map (classic BTD look).
+## UI details (original art only)
+- Top-left: lives and cash as big white Lilita One numbers with a thick dark outline, each with a flat icon to its left; no panel behind them, just floating outlined text over the map.
 - Top-right: "Round 3/30" in the same outlined text, with a round settings/pause button (flat gear-free icon: two vertical bars) beside it, and a mute button.
 - Right side: tower shop as a tall rounded panel (sky-blue fill, thick ink outline, wood-colored header strip). Tower cards: 2 columns, cream tile with the portrait, price label in gold outlined text under it. Unaffordable: tile desaturated + price turns red. Hover: card scales up 6% with a quick bounce.
 - Upgrade panel (when a tower is selected): slides in on the left, cream card with wood border. Header = tower name + portrait + "Cats stopped: N". Two upgrade paths as rows of 3 tier pips; next buyable tier shown as a big lime button with name + price; bought tiers filled lime; too expensive = button grey with red price; capped path shows "MAX". Targeting row: left/right arrow buttons around "First / Last / Strong / Close". Bottom: orange "Sell for $N" button.
@@ -51,7 +51,7 @@ that walk a long, unpredictable, curving road through the jungle.
 --ink       #0e1510  (text stroke / hard shadows)
 Text on HUD: cream fill with a 3px ink outline (use `-webkit-text-stroke` + `paint-order: stroke fill`) like a cartoon TD game.
 
-## HUD layout (Bloons TD6-inspired structure, original art)
+## HUD layout (original art)
 - Top-left: Lives (red paw/heart-free icon: a simple red dog-den house SVG) + number; Gold (gold coin SVG, flat) + number. Big chunky Lilita One numbers.
 - Top-right: "Round 3 / 30" counter.
 - Right side: vertical shop panel (~230px wide), 2-column grid of tower cards: SVG portrait, name, price. Click card to enter placement mode; Esc or right-click cancels.
