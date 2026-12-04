@@ -1,6 +1,6 @@
 # Security Policy
 
-Version 1.0 — Effective 1 December 2026
+Version 1.0 - Effective 1 December 2026
 
 ## Supported versions
 
