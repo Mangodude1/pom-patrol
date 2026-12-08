@@ -274,6 +274,7 @@ button { font: inherit; color: inherit; }
 }
 .card-portrait { position: absolute; left: 50%; bottom: 0.45rem; width: 4.1rem; height: 4.1rem; margin-left: -2.05rem; z-index: 1; }
 .card-portrait svg, .upg-portrait svg, .tip-portrait svg { width: 100%; height: 100%; display: block; }
+.card-portrait img, .upg-portrait img, .tip-portrait img { width: 100%; height: 100%; display: block; object-fit: contain; user-select: none; }
 .card-name { font-weight: 900; font-size: 0.88rem; line-height: 1.05; min-height: 1.8em; display: grid; place-items: center; }
 .card-price {
   display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.05rem 0.55rem 0.1rem 0.25rem;
@@ -5199,8 +5200,8 @@ resetView();
 
 /* =====================================================================
    MODELS
-   Every character is built from simple shapes (spheres, cones, cylinders).
-   The model code below was written separately (parts/models.js) and pasted in.
+   Every character is built from simple shapes (spheres, cones, cylinders, boxes),
+   then baked into a few merged meshes per moving part (see BAKING below).
    Convention: a model faces +z and has its origin at its feet.
    ===================================================================== */
 /* ---------- 1. SHARED CACHES -------------------------------------------
@@ -5209,12 +5210,14 @@ resetView();
 const _MODEL_GEO = {};
 const _MODEL_MAT = {};
 
-// Get (or create) a shared material. `opts` can hold opacity / emissive.
+// Get (or create) a shared material. `opts` can hold opacity / emissive / rough.
+// rough: 0 = shiny (eyes, noses, metal), 1 = soft and matte (fur).
 function _mat(color, opts) {
   opts = opts || {};
-  const key = color + '|' + (opts.opacity || 1) + '|' + (opts.emissive || 0);
+  const rough = opts.rough === undefined ? 0.92 : opts.rough;
+  const key = color + '|' + (opts.opacity || 1) + '|' + (opts.emissive || 0) + '|' + rough;
   if (!_MODEL_MAT[key]) {
-    const m = new THREE.MeshStandardMaterial({ color: color, roughness: 0.9, metalness: 0 });
+    const m = new THREE.MeshStandardMaterial({ color: color, roughness: rough, metalness: 0 });
     if (opts.opacity !== undefined && opts.opacity < 1) {
       m.transparent = true;
       m.opacity = opts.opacity;
@@ -5229,7 +5232,7 @@ function _mat(color, opts) {
 // Shared geometries. Each helper builds a shape once per unique size.
 function _sphereGeo(r) {
   const k = 's' + r;
-  return _MODEL_GEO[k] || (_MODEL_GEO[k] = new THREE.SphereGeometry(r, 14, 10));
+  return _MODEL_GEO[k] || (_MODEL_GEO[k] = new THREE.SphereGeometry(r, 16, 12));
 }
 function _coneGeo(r, h, seg) {
   const k = 'c' + r + '_' + h + '_' + seg;
@@ -5245,13 +5248,13 @@ function _cylGeo(rTop, rBot, h, seg) {
 }
 function _torusGeo(r, tube) {
   const k = 't' + r + '_' + tube;
-  return _MODEL_GEO[k] || (_MODEL_GEO[k] = new THREE.TorusGeometry(r, tube, 8, 18));
+  return _MODEL_GEO[k] || (_MODEL_GEO[k] = new THREE.TorusGeometry(r, tube, 8, 20));
 }
 // A cylinder whose pivot is at its TOP end (good for legs that swing).
 function _legGeo(r, h) {
   const k = 'leg' + r + '_' + h;
   if (!_MODEL_GEO[k]) {
-    const g = new THREE.CylinderGeometry(r, r * 0.9, h, 8);
+    const g = new THREE.CylinderGeometry(r, r * 0.85, h, 10);
     g.translate(0, -h / 2, 0);
     _MODEL_GEO[k] = g;
   }
@@ -5261,7 +5264,7 @@ function _legGeo(r, h) {
 function _stalkGeo(r, h) {
   const k = 'stalk' + r + '_' + h;
   if (!_MODEL_GEO[k]) {
-    const g = new THREE.CylinderGeometry(r * 0.7, r, h, 8);
+    const g = new THREE.CylinderGeometry(r * 0.8, r, h, 10);
     g.translate(0, h / 2, 0);
     _MODEL_GEO[k] = g;
   }
@@ -5278,125 +5281,374 @@ function _put(parent, geo, mat, x, y, z, sx, sy, sz) {
   parent.add(m);
   return m;
 }
+// Round a number so it can be part of a cache key (avoids 0.30000000000000004)
+const _r3 = v => Math.round(v * 1000) / 1000;
+
+/* ---------- BAKING -------------------------------------------------------
+   The models are made of many small parts (a Pom has about 90). Drawing 90
+   separate meshes per character would be slow with a whole wave of cats, so
+   once a model is built we "bake" it: inside every group (body, head, a leg,
+   a tail piece...) all parts that share a material are merged into ONE mesh.
+   The groups stay separate, so they can still move for the animations.
+   Every Tabby is identical, so the merged shapes are cached and reused:
+   only the very first cat of each type pays for the merging. */
+const _BAKED = {};
+function _bakeModel(root, key) {
+  const groups = [];
+  root.traverse(o => { if (!o.isMesh) groups.push(o); });
+  groups.forEach((g, gi) => {
+    const buckets = new Map();                     // material -> list of meshes using it
+    g.children.slice().forEach(m => {
+      if (!m.isMesh) return;
+      m.updateMatrix();
+      if (!buckets.has(m.material)) buckets.set(m.material, []);
+      buckets.get(m.material).push(m);
+      g.remove(m);
+    });
+    let bi = 0;
+    buckets.forEach((list, mat) => {
+      const k = key + '/' + gi + '/' + (bi++);
+      if (_BAKED[k] === undefined) {
+        // copy each part's shape, move it to where the part sits, then glue them together
+        _BAKED[k] = mergeGeometries(list.map(m => m.geometry.clone().applyMatrix4(m.matrix))) || null;
+      }
+      if (_BAKED[k]) {
+        const mesh = new THREE.Mesh(_BAKED[k], mat);
+        mesh.castShadow = true;
+        g.add(mesh);
+      } else {
+        list.forEach(m => g.add(m));                // merging failed: keep the separate parts
+      }
+    });
+  });
+}
 
 const _BLACK = 0x15110e;
 
-/* ---------- 2. POMERANIANS ---------------------------------------------- */
+/* ---------- 2. POMERANIANS ----------------------------------------------
+   Each Pom is a smooth "skin" (a few stretched spheres) covered in a few
+   thousand fur strands. A strand is a thin 3-sided cone: dark at the root,
+   lighter at the tip, combed backwards and down like real fur. All strands of
+   one body part are written into ONE geometry with a colour per corner
+   (vertex colours), so a whole fluffy Pom is still only a handful of meshes.
+   The random numbers are seeded, so every Barker has exactly the same fur,
+   and the fur geometry is built once per Pom type and then shared. */
 
-// Colour recipe for each Pom. fur = main colour, light = muzzle/chest/ruff,
-// dark = back saddle (optional), size = overall scale.
+// Colour recipe for each Pom. fur = main coat, light = chest/socks/eyebrows,
+// skin = colour under the fur (shows between strands), size = overall scale.
 const _POM_STYLES = {
-  barker: { fur: 0xe8943a, light: 0xf6dcae, dark: null,     size: 1.0 },
-  sniper: { fur: 0xb98245, light: 0xe0c08c, dark: 0x7a5129, size: 1.0 },
-  zoomie: { fur: 0xe6c898, light: 0xf8ecd2, dark: null,     size: 0.95 },
-  snow:   { fur: 0xfbfaf3, light: 0xffffff, dark: null,     size: 1.0 },
-  alpha:  { fur: 0x7c4121, light: 0xb9814f, dark: 0x4f2a15, size: 1.2 }
+  barker: { fur: 0xe8842f, light: 0xf4dcae, skin: 0xa8501c, size: 1.0 },
+  sniper: { fur: 0xb5783e, light: 0xe6c999, skin: 0x7a4a22, size: 1.0 },
+  zoomie: { fur: 0xe2b97e, light: 0xf7e8c8, skin: 0xa8804c, size: 0.95 },
+  snow:   { fur: 0xf3f1ea, light: 0xffffff, skin: 0xc9c4b8, size: 1.0 },
+  alpha:  { fur: 0x6e3a1e, light: 0xa26a3e, skin: 0x3e1e0e, size: 1.2 }
 };
+
+// One shared material for every fur strand (the colour comes from the strands).
+const _FUR_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+const _FUR_GEO = {};                      // finished fur geometry, by Pom type
+
+// Collects strands and turns them into one BufferGeometry.
+function _furBuilder(seed) {
+  const rnd = mulberry32(seed);
+  const tmpl = new THREE.ConeGeometry(1, 1, 3, 1, true);
+  tmpl.translate(0, 0.5, 0);              // root at y = 0, tip at y = 1
+  const tp = tmpl.attributes.position.array, tn = tmpl.attributes.normal.array, ti = tmpl.index.array;
+  const pos = [], nor = [], col = [], idx = [];
+  const up = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), v = new THREE.Vector3();
+  const q = new THREE.Quaternion(), qt = new THREE.Quaternion();
+  const c = new THREE.Color();
+  return {
+    rnd: rnd,
+    // p = root position, dir = which way the strand points, len/wid = size, color = THREE.Color
+    strand: function (p, dir, len, wid, color) {
+      d.copy(dir).normalize();
+      q.setFromUnitVectors(up, d);
+      qt.setFromAxisAngle(up, rnd() * Math.PI * 2);   // random twist so strands do not line up
+      q.multiply(qt);
+      const base = pos.length / 3;
+      const shade = 0.88 + rnd() * 0.2;                 // each strand slightly lighter or darker
+      for (let i = 0; i < tp.length; i += 3) {
+        const t = tp[i + 1];                            // 0 at the root, 1 at the tip
+        v.set(tp[i] * wid, t * len, tp[i + 2] * wid * 0.55).applyQuaternion(q).add(p);
+        pos.push(v.x, v.y, v.z);
+        v.set(tn[i], tn[i + 1], tn[i + 2]).applyQuaternion(q);
+        nor.push(v.x, v.y, v.z);
+        const k = shade * (0.74 + 0.38 * t);            // darker roots, brighter tips
+        c.copy(color).multiplyScalar(k);
+        col.push(Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b));
+      }
+      for (let i = 0; i < ti.length; i++) idx.push(base + ti[i]);
+    },
+    build: function () {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      return g;
+    }
+  };
+}
+
+// A random point on the surface of a stretched sphere (ellipsoid) and its outward normal.
+function _onEllipsoid(rnd, part, outP, outN) {
+  let x, y, z, l;
+  do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 0.01);
+  l = Math.sqrt(l); x /= l; y /= l; z /= l;
+  outP.set(part.c[0] + x * part.r[0], part.c[1] + y * part.r[1], part.c[2] + z * part.r[2]);
+  outN.set(x / part.r[0], y / part.r[1], z / part.r[2]).normalize();
+}
+// Is point p inside an ellipsoid part? (shrink < 1 tests a slightly smaller shape)
+function _insidePart(p, part, shrink) {
+  const a = (p.x - part.c[0]) / part.r[0], b = (p.y - part.c[1]) / part.r[1], e = (p.z - part.c[2]) / part.r[2];
+  return a * a + b * b + e * e < shrink * shrink;
+}
+
+// Grow fur over a list of ellipsoid parts. Strands that would start inside a
+// neighbouring part are skipped, so fur only grows on the outside surface.
+// look(p, n, part) returns { len, color, comb, combAmt, wid } for a strand, or null for none.
+function _growFur(fb, parts, look) {
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3();
+  parts.forEach(function (part, i) {
+    for (let k = 0; k < part.n; k++) {
+      _onEllipsoid(fb.rnd, part, p, n);
+      let hidden = false;
+      for (let j = 0; j < parts.length; j++) if (j !== i && _insidePart(p, parts[j], 0.97)) { hidden = true; break; }
+      if (hidden) continue;
+      const s = look(p, n, part);
+      if (!s) continue;
+      dir.copy(n).addScaledVector(s.comb, s.combAmt === undefined ? 0.85 : s.combAmt);
+      dir.x += (fb.rnd() - 0.5) * 0.2; dir.y += (fb.rnd() - 0.5) * 0.2; dir.z += (fb.rnd() - 0.5) * 0.2;
+      p.addScaledVector(n, -0.02);                      // root sits just under the skin
+      fb.strand(p, dir, s.len * (0.75 + fb.rnd() * 0.5), s.wid || 0.04, s.color);
+    }
+  });
+}
+
+// Smooth skin under the fur: one stretched sphere per part.
+function _skin(parent, parts, mat) {
+  parts.forEach(function (pt) { _put(parent, _sphereGeo(1), mat, pt.c[0], pt.c[1], pt.c[2], pt.r[0], pt.r[1], pt.r[2]); });
+}
+
+// The shapes the fur grows on. c = centre, r = radii (x, y, z), n = strands to try.
+const _POM_BODY = [
+  { name: 'torso', c: [0, 0.0, -0.08], r: [0.42, 0.38, 0.56], n: 1500 },
+  { name: 'chest', c: [0, 0.08, 0.26], r: [0.35, 0.38, 0.3], n: 700 },
+  { name: 'ruff',  c: [0, 0.36, 0.24], r: [0.42, 0.3, 0.3], n: 900 }
+];
+const _POM_HEAD = [
+  { name: 'skull', c: [0, 0.05, 0], r: [0.36, 0.34, 0.34], n: 1300 },
+  { name: 'cheek', c: [0.22, -0.13, 0.06], r: [0.17, 0.15, 0.17], n: 260 },
+  { name: 'cheek', c: [-0.22, -0.13, 0.06], r: [0.17, 0.15, 0.17], n: 260 }
+];
+const _POM_LEGS = [
+  { name: 'leg',   c: [0.17, 0.3, 0.27],   r: [0.09, 0.2, 0.09], n: 160 },
+  { name: 'leg',   c: [-0.17, 0.3, 0.27],  r: [0.09, 0.2, 0.09], n: 160 },
+  { name: 'thigh', c: [0.2, 0.36, -0.32],  r: [0.15, 0.2, 0.19], n: 320 },
+  { name: 'thigh', c: [-0.2, 0.36, -0.32], r: [0.15, 0.2, 0.19], n: 320 }
+];
+
+// Build (once per type) the fur geometry for each body part of a Pom.
+function _pomFur(type, st) {
+  if (_FUR_GEO[type]) return _FUR_GEO[type];
+  const FUR = new THREE.Color(st.fur), LIGHT = new THREE.Color(st.light);
+  const mix = (t) => FUR.clone().lerp(LIGHT, Math.max(0, Math.min(1, t)));
+  const back = new THREE.Vector3(0, -0.45, -1), down = new THREE.Vector3(0, -1, 0.15);
+  const out = {};
+  const seed = { barker: 11, sniper: 23, zoomie: 37, snow: 41, alpha: 59 }[type] || 7;
+
+  // BODY (coordinates inside the body group, which sits 0.62 above the feet)
+  let fb = _furBuilder(seed);
+  _growFur(fb, _POM_BODY, function (p, n, part) {
+    if (part.name === 'ruff') {
+      // the big lion-like collar: long strands, cream at the front
+      const front = p.z > 0.3 && p.y < 0.5;
+      return { len: 0.3, color: front ? mix(0.95) : mix(p.z > 0.15 ? 0.45 : 0), comb: down, combAmt: 0.8, wid: 0.045 };
+    }
+    if (part.name === 'chest') return { len: 0.26, color: mix(p.z > 0.25 ? 0.9 : 0.25), comb: down, combAmt: 0.95, wid: 0.045 };
+    if (p.y < -0.18) return { len: 0.1, color: mix(0.5), comb: back, combAmt: 1.6, wid: 0.04 };   // short belly fur keeps the legs visible
+    return { len: 0.22, color: mix(0), comb: back, combAmt: 1.25, wid: 0.042 };
+  });
+  out.body = fb.build();
+
+  // HEAD (coordinates inside the head group)
+  fb = _furBuilder(seed + 1);
+  _growFur(fb, _POM_HEAD, function (p, n, part) {
+    if (part.name === 'cheek') {
+      const s = Math.sign(p.x) || 1;
+      return { len: 0.2, color: mix(p.y < -0.16 ? 0.35 : 0), comb: new THREE.Vector3(s * 0.9, -0.7, -0.3), combAmt: 0.85, wid: 0.04 };
+    }
+    const face = p.z > 0.16 && Math.abs(p.x) < 0.27 && p.y < 0.2 && p.y > -0.24;
+    if (face && p.z > 0.27 && Math.abs(p.x) < 0.1 && p.y < 0.02) return null;      // bare muzzle bridge
+    // tan eyebrow spots above each eye, and pale tufts at the ear roots
+    const brow = Math.hypot(Math.abs(p.x) - 0.14, p.y - 0.23) < 0.075 && p.z > 0.2;
+    const earBase = Math.hypot(Math.abs(p.x) - 0.19, p.y - 0.32) < 0.09;
+    return {
+      len: face ? 0.06 : (p.y > 0.2 ? 0.14 : 0.17),
+      color: brow || earBase ? mix(0.9) : mix(face && p.y < -0.05 ? 0.5 : 0),
+      comb: face ? new THREE.Vector3(0, 0.1, -1) : new THREE.Vector3(0, -0.25, -1),
+      combAmt: face ? 1.4 : 1.05,
+      wid: face ? 0.03 : 0.04
+    };
+  });
+  out.head = fb.build();
+
+  // TAIL: a plume that rises off the rump and arcs forward over the back
+  fb = _furBuilder(seed + 2);
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, -0.02), new THREE.Vector3(0, 0.5, -0.28), new THREE.Vector3(0, 0.6, 0.18));
+  const cp = new THREE.Vector3(), dir = new THREE.Vector3(), root = new THREE.Vector3();
+  for (let k = 0; k < 900; k++) {
+    const t = fb.rnd();
+    curve.getPoint(t, cp);
+    dir.set(fb.rnd() * 2 - 1, fb.rnd() * 2 - 1, fb.rnd() * 2 - 1).normalize();
+    root.copy(cp).addScaledVector(dir, 0.08);
+    const under = dir.y < -0.2 && t > 0.3;
+    dir.y += 0.45; dir.z -= 0.35 * (1 - t);                 // splay upward and back
+    fb.strand(root, dir, (0.26 + 0.24 * Math.sin(t * Math.PI)) * (0.8 + fb.rnd() * 0.4), 0.05, under ? mix(0.8) : mix(0.1));
+  }
+  out.tail = fb.build();
+  out.tailCurve = curve;
+
+  // LEGS: short fur on the upper legs, long "trousers" on the back thighs
+  fb = _furBuilder(seed + 3);
+  _growFur(fb, _POM_LEGS, function (p, n, part) {
+    if (p.y < 0.2) return null;                                      // smooth cream socks below
+    const thigh = part.name === 'thigh';
+    return { len: thigh ? 0.24 : 0.13, color: mix(thigh && p.y < 0.32 ? 0.55 : 0.05), comb: down, combAmt: thigh ? 0.9 : 1.2, wid: 0.04 };
+  });
+  out.legs = fb.build();
+
+  _FUR_GEO[type] = out;
+  return out;
+}
+
+// One tall pointed ear in its own group, so it can twitch.
+function _pomEar(head, s, skinMat, inner) {
+  const ear = new THREE.Group();
+  ear.position.set(s * 0.19, 0.33, -0.02);
+  ear.rotation.set(-0.12, 0, -s * 0.2);
+  ear.userData.bz = ear.rotation.z;
+  head.add(ear);
+  _put(ear, _coneGeo(0.14, 0.42, 14), skinMat, 0, 0.2, 0, 1, 1, 0.5);
+  _put(ear, _coneGeo(0.09, 0.3, 12), inner, 0, 0.17, 0.035, 1, 1, 0.3);
+  return ear;
+}
 
 function makePom(type) {
   const st = _POM_STYLES[type] || _POM_STYLES.barker;
-  const fur = _mat(st.fur), light = _mat(st.light), black = _mat(_BLACK);
+  const fur = _pomFur(type, st);
+  const furSkin = _mat(st.fur), deep = _mat(st.skin), light = _mat(st.light);
+  const black = _mat(_BLACK, { rough: 0.18 }), shine = _mat(0xffffff, { rough: 0.1 });
+  const iris = _mat(0x3a1a0a, { rough: 0.15 }), lid = _mat(0x1e100a, { rough: 0.6 });
+  const pink = _mat(0xe8a29a), tongue = _mat(0xe0656a, { rough: 0.45 });
+  const claw = _mat(0x2a1a10, { rough: 0.4 });
 
   const root = new THREE.Group();          // what the game positions/rotates
   const rig = new THREE.Group();           // inner group we hop/breathe
   rig.scale.setScalar(st.size);
   root.add(rig);
 
-  // --- Body: a cluster of overlapping spheres makes the fluffy look.
+  // --- Body: dark skin under a coat of combed fur, plus the big ruff
   const body = new THREE.Group();
   body.position.y = 0.62;
   rig.add(body);
-  _put(body, _sphereGeo(0.5), fur, 0, 0.0, 0, 1.0, 0.95, 1.05);       // main fur ball
-  _put(body, _sphereGeo(0.34), fur, 0.3, -0.05, -0.1);                // side puffs
-  _put(body, _sphereGeo(0.34), fur, -0.3, -0.05, -0.1);
-  _put(body, _sphereGeo(0.36), fur, 0, 0.0, -0.32);                   // rump
-  _put(body, _sphereGeo(0.34), light, 0, -0.02, 0.38);                // chest ruff
-  _put(body, _sphereGeo(0.24), light, 0.22, 0.05, 0.4);
-  _put(body, _sphereGeo(0.24), light, -0.22, 0.05, 0.4);
-  if (st.dark) _put(body, _sphereGeo(0.36), _mat(st.dark), 0, 0.22, -0.12, 1.1, 0.7, 1.3); // saddle
+  _skin(body, _POM_BODY, deep);
+  body.add(new THREE.Mesh(fur.body, _FUR_MAT));
 
-  // --- Legs: four short fluffy stumps with cream paws.
-  const legSpots = [[0.24, 0.3], [-0.24, 0.3], [0.22, -0.3], [-0.22, -0.3]];
-  legSpots.forEach(function (p) {
-    _put(rig, _sphereGeo(0.17), fur, p[0], 0.2, p[1], 1, 1.2, 1);
-    _put(rig, _sphereGeo(0.14), light, p[0], 0.1, p[1] + 0.04, 1, 0.7, 1.2);
+  // --- Legs: cream socks with toes and little dark claws, furry upper legs
+  [[0.17, 0.27], [-0.17, 0.27], [0.2, -0.32], [-0.2, -0.32]].forEach(function (p) {
+    const x = p[0], z = p[1];
+    _put(rig, _cylGeo(0.075, 0.085, 0.3, 12), light, x, 0.17, z);               // sock
+    _put(rig, _sphereGeo(1), light, x, 0.05, z + 0.04, 0.1, 0.065, 0.13);       // paw
+    [-0.05, 0, 0.05].forEach(function (tx) {
+      _put(rig, _sphereGeo(0.035), light, x + tx, 0.04, z + 0.15);              // toes
+      _put(rig, _coneGeo(0.012, 0.05, 5), claw, x + tx, 0.02, z + 0.19).rotation.x = Math.PI / 2 + 0.4;
+    });
   });
+  _skin(rig, _POM_LEGS, furSkin);
+  rig.add(new THREE.Mesh(fur.legs, _FUR_MAT));
 
   // --- Head group (looks around + hops). Pivot sits at the neck.
   const head = new THREE.Group();
-  head.position.set(0, 1.12, 0.38);
+  head.position.set(0, 1.14, 0.36);
+  head.scale.setScalar(1.12);              // big head, like a puppy
   rig.add(head);
-  _put(head, _sphereGeo(0.46), fur, 0, 0.05, 0);                      // skull
-  _put(head, _sphereGeo(0.28), fur, 0.3, -0.08, 0.06);                // fluffy cheeks
-  _put(head, _sphereGeo(0.28), fur, -0.3, -0.08, 0.06);
-  _put(head, _sphereGeo(0.3), light, 0, -0.2, 0.12);                  // chin fluff
-  _put(head, _sphereGeo(0.2), fur, 0, 0.36, 0.0);                     // forehead tuft
-  // snout: small light sphere with a black nose
-  _put(head, _sphereGeo(0.19), light, 0, -0.06, 0.4, 1, 0.8, 1.1);
-  _put(head, _sphereGeo(0.075), black, 0, 0.0, 0.57, 1.2, 0.9, 1);
-  // eyes (shiny dot gives life)
+  _skin(head, _POM_HEAD, furSkin);
+  head.add(new THREE.Mesh(fur.head, _FUR_MAT));
+  // fox-like muzzle: smooth and lighter
+  _put(head, _sphereGeo(1), light, 0, -0.1, 0.3, 0.15, 0.12, 0.17);
+  _put(head, _sphereGeo(1), black, 0, -0.03, 0.465, 0.06, 0.045, 0.045);       // glossy nose
+  _put(head, _sphereGeo(0.014), shine, 0.02, -0.01, 0.505);
+  _put(head, _boxGeo(0.01, 0.06, 0.01), lid, 0, -0.1, 0.46);                    // line under the nose
+  _put(head, _torusGeo(0.055, 0.007), lid, 0, -0.1, 0.44).rotation.set(0.35, 0, Math.PI);  // smile
+  if (type !== 'alpha') _put(head, _sphereGeo(1), tongue, 0.012, -0.165, 0.43, 0.035, 0.02, 0.03);
+  // eyes: glossy dark brown, black pupil, two shine dots and a dark lid line on top
   [-1, 1].forEach(function (s) {
-    _put(head, _sphereGeo(0.07), black, s * 0.19, 0.1, 0.38);
-    _put(head, _sphereGeo(0.022), _mat(0xffffff), s * 0.19 + s * 0.015, 0.13, 0.44);
-    // pointy ears
-    const ear = _put(head, _coneGeo(0.17, 0.46, 5), fur, s * 0.26, 0.52, -0.02);
-    ear.rotation.z = -s * 0.25;
-    const inner = _put(head, _coneGeo(0.1, 0.34, 5), _mat(0xe9b0a0), s * 0.26, 0.5, 0.05);
-    inner.rotation.z = -s * 0.25;
+    const ex = s * 0.145, ey = 0.07, ez = 0.3;
+    _put(head, _sphereGeo(0.07), iris, ex, ey, ez, 1, 1, 0.65);
+    _put(head, _sphereGeo(0.04), black, ex, ey, ez + 0.035, 1, 1, 0.5);
+    _put(head, _sphereGeo(0.018), shine, ex + 0.022, ey + 0.026, ez + 0.05);
+    _put(head, _sphereGeo(0.009), shine, ex - 0.02, ey - 0.02, ez + 0.05);
+    const l = _put(head, new THREE.TorusGeometry(0.072, 0.011, 6, 14, Math.PI * 0.9), lid, ex, ey + 0.005, ez + 0.012);
+    l.rotation.set(-0.25, 0, Math.PI * 0.05 + (s < 0 ? 0.08 : -0.08));
+    if (type === 'alpha') {                                          // angry brows slanting down to the middle
+      _put(head, _boxGeo(0.14, 0.03, 0.04), _mat(0x2a140a), ex, ey + 0.1, ez + 0.02).rotation.z = s * 0.35;
+    }
   });
+  const ears = [_pomEar(head, -1, furSkin, pink), _pomEar(head, 1, furSkin, pink)];
 
-  // --- Tail: a puff that curls up and over the back.
+  // --- Tail plume
   const tail = new THREE.Group();
   tail.position.set(0, 0.82, -0.48);
   rig.add(tail);
-  _put(tail, _sphereGeo(0.26), fur, 0, 0.0, -0.05);
-  _put(tail, _sphereGeo(0.24), light, 0, 0.22, 0.02);
-  _put(tail, _sphereGeo(0.22), fur, 0, 0.4, 0.14);
-  _put(tail, _sphereGeo(0.2), light, 0, 0.46, 0.3);
+  [0.1, 0.35, 0.6, 0.85].forEach(function (t) {                       // skin core along the plume
+    const p = fur.tailCurve.getPoint(t);
+    _put(tail, _sphereGeo(0.1), furSkin, p.x, p.y, p.z);
+  });
+  tail.add(new THREE.Mesh(fur.tail, _FUR_MAT));
 
-  // --- Accessories per type
+  // --- Accessories per type (as on the remodel sheet)
   if (type === 'sniper') {
-    const olive = _mat(0x6b7a3a), band = _mat(0x4a3320);
+    const olive = _mat(0x5f6e30), band = _mat(0x3a2a18);
     const hat = new THREE.Group();
-    hat.position.set(0, 0.5, 0.0);
-    head.add(hat);
-    _put(hat, _cylGeo(0.4, 0.4, 0.04, 18), olive, 0, 0.0, 0.02);       // brim
-    _put(hat, _sphereGeo(0.26), olive, 0, 0.06, 0.0, 1, 0.75, 1);      // dome
-    _put(hat, _cylGeo(0.27, 0.27, 0.05, 16), band, 0, 0.04, 0.0);      // hat band
+    hat.position.set(0, 0.4, 0.02);
     hat.rotation.x = -0.15;
+    head.add(hat);
+    _put(hat, _cylGeo(0.2, 0.2, 0.025, 20), olive, 0, 0, 0);
+    _put(hat, _sphereGeo(0.13), olive, 0, 0.03, 0, 1, 0.62, 1);
+    _put(hat, _cylGeo(0.132, 0.132, 0.035, 16), band, 0, 0.03, 0);
   }
   if (type === 'zoomie') {
-    const red = _mat(0xd9483b);
-    // bandana: a ring around the neck plus a pointed flap hanging in front
-    const ring = _put(head, _torusGeo(0.36, 0.07), red, 0, -0.34, 0.12);
-    ring.rotation.x = Math.PI / 2;
-    const flap = _put(head, _coneGeo(0.22, 0.34, 4), red, 0, -0.55, 0.38);
-    flap.rotation.set(Math.PI, Math.PI / 4, 0);
+    const red = _mat(0xd9483b, { rough: 0.75 });
+    _put(head, _torusGeo(0.27, 0.03), red, 0, -0.3, 0.06).rotation.x = Math.PI / 2 - 0.3;
+    _put(head, _coneGeo(0.21, 0.24, 3), red, 0, -0.42, 0.3, 1, 1, 0.22).rotation.set(Math.PI + 0.25, 0, 0);
   }
   if (type === 'alpha') {
-    const leather = _mat(0x3b2616), gold = _mat(0xf2b53a);
-    const collar = _put(head, _torusGeo(0.38, 0.07), leather, 0, -0.34, 0.12);
-    collar.rotation.x = Math.PI / 2;
-    _put(head, _cylGeo(0.09, 0.09, 0.04, 14), gold, 0, -0.5, 0.5).rotation.x = Math.PI / 2;
-    // heavy brow tufts make the alpha look serious
-    [-1, 1].forEach(function (s) {
-      const brow = _put(head, _boxGeo(0.2, 0.05, 0.08), _mat(st.dark), s * 0.17, 0.24, 0.4);
-      brow.rotation.z = -s * 0.3;
-    });
+    const leather = _mat(0x1e140e, { rough: 0.5 }), steel = _mat(0xd8d4c8, { rough: 0.3 }), gold = _mat(0xf2b53a, { rough: 0.3 });
+    _put(head, _torusGeo(0.3, 0.045), leather, 0, -0.33, 0.04).rotation.x = Math.PI / 2 - 0.25;
+    for (let i = 0; i < 9; i++) {
+      const a = -1.5 + (i / 8) * 3.0;                                   // spikes on the front half
+      const sp = _put(head, _coneGeo(0.025, 0.09, 6), steel, Math.sin(a) * 0.34, -0.33 - Math.cos(a) * 0.08, 0.04 + Math.cos(a) * 0.31);
+      sp.rotation.order = 'YXZ';                                        // turn around y, then tip outward
+      sp.rotation.set(Math.PI / 2, a, 0);
+    }
+    _put(head, _cylGeo(0.055, 0.055, 0.02, 18), gold, 0, -0.47, 0.33).rotation.x = Math.PI / 2 - 0.2;
   }
 
-  root.userData = { type: type, rig: rig, head: head, tail: tail, body: body, baseHeadY: head.position.y, kind: 'pom' };
+  _bakeModel(root, 'pom-' + type);
+  root.userData = { type: type, rig: rig, head: head, tail: tail, body: body, ears: ears, baseHeadY: head.position.y, kind: 'pom' };
   return root;
 }
 
-// Idle breathing + tail wag + hop when firing.
+// Idle breathing, tail wag, ear twitches, and a hop when firing.
 // `firing` may be true/false, or a 0..1 number (e.g. time left of a shot) for a softer hop.
 function animatePom(group, t, firing) {
   const u = group.userData;
   if (!u || u.kind !== 'pom') return;
   const breathe = Math.sin(t * 2.2) * 0.015;
   u.body.scale.set(1 + breathe, 1 + breathe * 1.6, 1 + breathe);
-  u.tail.rotation.z = Math.sin(t * 6) * 0.35;                // wag side to side
+  u.tail.rotation.z = Math.sin(t * 6) * 0.3;                 // wag side to side
   u.tail.rotation.y = Math.sin(t * 3) * 0.1;
   let hop = 0;
   if (firing) {
@@ -5406,27 +5658,38 @@ function animatePom(group, t, firing) {
   u.rig.position.y = hop;
   u.head.position.y = u.baseHeadY + breathe * 2;
   u.head.rotation.x = firing ? -0.18 : Math.sin(t * 1.3) * 0.03; // tilt up when barking
+  u.head.rotation.z = firing ? 0 : Math.sin(t * 0.7) * 0.07;     // curious head tilt
+  // ears: every few seconds one flicks (the spike of sin() above 0.9 is short)
+  if (u.ears) u.ears.forEach(function (ear, i) {
+    const flick = Math.max(0, Math.sin(t * 1.9 + i * 2.4) - 0.9) * 4;
+    ear.rotation.z = ear.userData.bz + (i ? -1 : 1) * flick;
+  });
 }
 
 /* ---------- 3. CATS ----------------------------------------------------- */
 
-// Per-type recipe. fur main colour; belly light colour; stripes dark colour.
-// size = whole-model scale, slim = body width factor, fat = body roundness.
+// Per-type recipe. fur main colour; belly light colour; stripe dark colour; tip = ear/tail tips.
+// size = whole-model scale, slim = body width factor, fat = body roundness, leg = leg length.
 const _CAT_STYLES = {
-  tabby:  { fur: 0x9a6a3a, belly: 0xd8b98a, stripe: 0x4a2f18, size: 1.0,  slim: 1.0,  fat: 1.0 },
-  zoom:   { fur: 0xc4c8c4, belly: 0xeceee9, stripe: null,     size: 0.95, slim: 0.72, fat: 0.85 },
-  chonk:  { fur: 0xee8a2e, belly: 0xffd9a0, stripe: 0xc4621c, size: 1.6,  slim: 1.0,  fat: 1.35 },
-  shadow: { fur: 0x1c1b1a, belly: 0x2a2826, stripe: null,     size: 1.05, slim: 0.9,  fat: 1.0, ghost: true },
-  lion:   { fur: 0xd0a560, belly: 0xecd49a, stripe: null,     size: 2.5,  slim: 1.05, fat: 1.1 }
+  tabby:  { fur: 0x9a6a3a, belly: 0xd8b98a, stripe: 0x4a2f18, tip: null,     size: 1.0,  slim: 1.0,  fat: 1.0,  leg: 0.5 },
+  zoom:   { fur: 0xc4c8c4, belly: 0xeceee9, stripe: null,     tip: 0x6e726e, size: 0.95, slim: 0.72, fat: 0.85, leg: 0.6 },
+  chonk:  { fur: 0xee8a2e, belly: 0xffd9a0, stripe: 0xc4621c, tip: null,     size: 1.6,  slim: 1.0,  fat: 1.35, leg: 0.36 },
+  shadow: { fur: 0x1c1b1a, belly: 0x2a2826, stripe: null,     tip: null,     size: 1.05, slim: 0.9,  fat: 1.0,  leg: 0.52, ghost: true },
+  lion:   { fur: 0xd0a560, belly: 0xecd49a, stripe: null,     tip: 0x4a2a12, size: 2.5,  slim: 1.05, fat: 1.1,  leg: 0.5 }
 };
 
 function makeCat(type) {
   const st = _CAT_STYLES[type] || _CAT_STYLES.tabby;
-  const opts = st.ghost ? { opacity: 0.55 } : {};
+  const ghost = !!st.ghost;
+  const opts = ghost ? { opacity: 0.55 } : {};
   const fur = _mat(st.fur, opts), belly = _mat(st.belly, opts);
-  const eyeMat = st.ghost ? _mat(0xffb000, { emissive: 0xffa000 }) : _mat(type === 'lion' ? 0x3a2a10 : 0xf0e060);
-  const pupil = _mat(_BLACK);
-  const pinkNose = _mat(st.ghost ? 0x2a2826 : 0xe58e8e, opts);
+  const stripe = st.stripe ? _mat(st.stripe, opts) : fur;
+  const tipMat = st.tip ? _mat(st.tip, opts) : fur;
+  const eyeMat = ghost ? _mat(0xffb000, { emissive: 0xffa000 }) : _mat(type === 'lion' ? 0xe0a020 : 0xd8d040, { rough: 0.3 });
+  const pupil = _mat(_BLACK, { rough: 0.3 }), shine = _mat(0xffffff, { rough: 0.2 });
+  const noseMat = _mat(ghost ? 0x2a2826 : 0xe58e8e, opts);
+  const earIn = ghost ? fur : _mat(0xe9a0a0);
+  const whisker = _mat(0xf4ead2, opts);
 
   const root = new THREE.Group();
   const inner = new THREE.Group();   // scaled so `root.scale` stays free for the game
@@ -5434,128 +5697,193 @@ function makeCat(type) {
   root.add(inner);
 
   const w = st.slim * st.fat;        // body width factor
-  const bodyY = 0.72;
+  const f = st.fat;
+  const legLen = st.leg;
+  const bodyY = legLen + 0.22;       // the body rests on top of the legs
 
-  // --- Body group (bobs while walking). Contains torso, head and tail.
+  // --- Body group (bobs while walking): chest, waist and hips, then head and tail.
   const body = new THREE.Group();
   body.position.y = bodyY;
   inner.add(body);
-  _put(body, _sphereGeo(0.4), fur, 0, 0, 0, 0.95 * w, 0.82 * st.fat, 1.4);      // long torso
-  _put(body, _sphereGeo(0.34), belly, 0, -0.14 * st.fat, 0.05, 0.85 * w, 0.6 * st.fat, 1.3); // belly
+  _put(body, _sphereGeo(0.36), fur, 0, 0.02, 0.24, 0.95 * w, 0.92 * f, 1.1);     // chest
+  _put(body, _sphereGeo(0.38), fur, 0, 0, 0, 0.92 * w, 0.82 * f, 1.25);          // waist
+  _put(body, _sphereGeo(0.37), fur, 0, 0.02, -0.28, 1.0 * w, 0.9 * f, 1.1);      // hips
+  _put(body, _sphereGeo(0.32), belly, 0, -0.14 * f, 0.08, 0.82 * w, 0.6 * f, 1.35); // belly
+  _put(body, _sphereGeo(0.24), fur, 0, 0.16, 0.46, 0.95 * w, 1, 1);              // neck
+  if (type === 'chonk') _put(body, _sphereGeo(0.34), belly, 0, -0.27, 0.02, 1.05, 0.7, 1.25); // saggy belly
 
-  // Stripes: thin dark boxes laid across the back.
+  // Stripes: thin dark boxes laid across the back, following the body's curve.
   if (type === 'tabby' || type === 'chonk') {
-    const sm = _mat(st.stripe);
-    [-0.34, -0.14, 0.06, 0.26].forEach(function (z) {
-      const fall = Math.sqrt(Math.max(0, 1 - Math.pow(z / 0.56, 2)));   // body narrows toward the ends
-      const topY = 0.4 * 0.82 * st.fat * fall;
+    [-0.42, -0.21, 0.0, 0.21, 0.4].forEach(function (z) {
+      const fall = Math.sqrt(Math.max(0, 1 - Math.pow(z / 0.68, 2)));   // body narrows toward the ends
+      const topY = 0.4 * 0.86 * f * fall;
       const halfW = 0.38 * w * fall;
-      _put(body, _boxGeo(halfW * 0.9, 0.05, 0.075), sm, 0, topY - 0.012, z);
-      // side stripes sit just inside the fur surface
-      [-1, 1].forEach(function (s2) {
-        const sd = _put(body, _boxGeo(0.04, 0.16, 0.07), sm, s2 * (halfW - 0.015), 0.06 * st.fat, z);
-        sd.rotation.z = s2 * 0.25;
+      _put(body, _boxGeo(_r3(halfW * 0.9), 0.05, 0.075), stripe, 0, topY - 0.012, z);
+      [-1, 1].forEach(function (s2) {                                    // side stripes
+        _put(body, _boxGeo(0.04, 0.16, 0.07), stripe, s2 * (halfW - 0.015), 0.06 * f, z).rotation.z = s2 * 0.25;
       });
     });
   }
+  if (type === 'zoom') _put(body, _boxGeo(0.08, 0.04, 0.95), tipMat, 0, 0.27, -0.02);  // racing stripe
+  if (type === 'shadow') {                                                         // trailing smoke wisps
+    _put(body, _sphereGeo(0.16), fur, 0, 0.12, -0.72);
+    _put(body, _sphereGeo(0.12), fur, 0.08, 0.2, -0.88);
+    _put(body, _sphereGeo(0.08), fur, -0.05, 0.28, -1.0);
+  }
 
-  // Head
-  const headY = 0.2, headZ = 0.62;
+  // --- Head
   const head = new THREE.Group();
-  head.position.set(0, headY, headZ);
+  head.position.set(0, 0.3, 0.68);
+  if (type === 'zoom') head.scale.setScalar(0.9);
   body.add(head);
-  const hs = type === 'zoom' ? 0.9 : 1;
-  _put(head, _sphereGeo(0.31), fur, 0, 0.0, 0, 1.1 * hs, 0.95 * hs, 1.0 * hs);
-  _put(head, _sphereGeo(0.15), belly, 0, -0.08, 0.24, 1.1, 0.8, 1.0);          // muzzle
-  _put(head, _sphereGeo(0.045), pinkNose, 0, -0.02, 0.37);
+  _put(head, _sphereGeo(0.3), fur, 0, 0.0, 0, 1.12, 0.95, 1.0);                  // skull
   [-1, 1].forEach(function (s) {
-    _put(head, _sphereGeo(0.075), eyeMat, s * 0.14, 0.07, 0.25, 1, 1.15, 0.7);
-    if (!st.ghost) _put(head, _boxGeo(0.025, 0.09, 0.02), pupil, s * 0.14, 0.07, 0.3); // slit pupil
-    // triangle ears: 3-sided cones look like flat triangles
-    const ear = _put(head, _coneGeo(0.11, 0.26, 3), fur, s * 0.2, 0.3, -0.02);
-    ear.rotation.z = -s * 0.22;
-    if (!st.ghost && type !== 'lion') _put(head, _coneGeo(0.06, 0.16, 3), _mat(0xe9a0a0), s * 0.2, 0.28, 0.03).rotation.z = -s * 0.22;
+    _put(head, _sphereGeo(0.15), fur, s * 0.17, -0.09, 0.08, 1.1, 0.9, 1);       // wide cat cheeks
+    _put(head, _sphereGeo(0.085), belly, s * 0.055, -0.1, 0.25);                 // whisker pads
+  });
+  _put(head, _sphereGeo(0.07), belly, 0, -0.17, 0.2);                            // chin
+  _put(head, _sphereGeo(0.045), noseMat, 0, -0.035, 0.33, 1.3, 0.8, 0.8);
+  const eyeScale = ghost ? 1.3 : 1;
+  [-1, 1].forEach(function (s) {
+    // almond eyes, tilted up at the outer corners
+    _put(head, _sphereGeo(0.075), eyeMat, s * 0.13, 0.06, 0.24, 1.1 * eyeScale, 0.85 * eyeScale, 0.6).rotation.z = -s * 0.25;
+    if (!ghost) {
+      _put(head, _boxGeo(0.022, 0.085, 0.02), pupil, s * 0.13, 0.06, 0.285);     // slit pupil
+      _put(head, _sphereGeo(0.015), shine, s * 0.13 + 0.025, 0.09, 0.29);
+    }
+    // whiskers: three thin strands fanning out from each cheek
+    [-1, 0, 1].forEach(function (k) {
+      const wsk = _put(head, _boxGeo(0.24, 0.008, 0.008), whisker, s * 0.2, -0.09 + k * 0.025, 0.25);
+      wsk.rotation.set(0, s * -0.3, s * k * 0.15);
+    });
   });
   if (type === 'tabby') {
-    // forehead stripes
-    [-0.06, 0, 0.06].forEach(function (x) { _put(head, _boxGeo(0.025, 0.1, 0.02), _mat(st.stripe), x, 0.25, 0.14).rotation.x = -0.6; });
+    // the "M" mark on the forehead
+    [-0.06, 0, 0.06].forEach(function (x) { _put(head, _boxGeo(0.025, 0.1, 0.02), stripe, x, 0.22, 0.2).rotation.x = -0.6; });
   }
   if (type === 'chonk') {
-    _put(head, _sphereGeo(0.18), fur, 0.22, -0.08, 0.1);                       // jowls
-    _put(head, _sphereGeo(0.18), fur, -0.22, -0.08, 0.1);
+    _put(head, _sphereGeo(0.18), fur, 0.22, -0.1, 0.08);                         // jowls
+    _put(head, _sphereGeo(0.18), fur, -0.22, -0.1, 0.08);
+    _put(head, _sphereGeo(0.16), belly, 0, -0.22, 0.1, 1.3, 0.7, 1);             // double chin
   }
+  // Ears: each in its own group so they can flick
+  const ears = [];
+  [-1, 1].forEach(function (s) {
+    const ear = new THREE.Group();
+    ear.position.set(s * 0.19, 0.22, -0.02);
+    ear.rotation.z = -s * 0.25;
+    if (type === 'zoom') ear.rotation.x = -0.45;                                  // swept back for speed
+    ear.userData.bx = ear.rotation.x;
+    head.add(ear);
+    const eh = (type === 'chonk' ? 0.22 : 0.28) * (ghost && s < 0 ? 0.7 : 1);    // Shadow Cat has a torn ear
+    _put(ear, _coneGeo(0.12, eh, 3), fur, 0, eh / 2, 0, 1, 1, 0.55);
+    _put(ear, _coneGeo(0.07, _r3(eh * 0.65), 3), earIn, 0, eh * 0.4, 0.035, 1, 1, 0.4);
+    if (st.tip) _put(ear, _coneGeo(0.045, 0.1, 3), tipMat, 0, eh - 0.04, 0, 1, 1, 0.6);
+    ears.push(ear);
+  });
 
-  // Lion: dark mane ring + armour plates
+  // Lion: big two-layer mane, steel helmet and armour plates
   if (type === 'lion') {
     const mane = _mat(0x4a2a12), maneLight = _mat(0x6a3d1a);
-    const n = 12;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const mx = Math.cos(a) * 0.36, my = Math.sin(a) * 0.36;
-      _put(head, _sphereGeo(0.19), i % 2 ? mane : maneLight, mx, my, -0.12);
-      const spike = _put(head, _coneGeo(0.1, 0.26, 5), mane, Math.cos(a) * 0.5, Math.sin(a) * 0.5, -0.14);
-      spike.rotation.z = a - Math.PI / 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      _put(head, _sphereGeo(0.19), i % 2 ? mane : maneLight, Math.cos(a) * 0.36, Math.sin(a) * 0.36, -0.1);
     }
-    _put(head, _sphereGeo(0.34), mane, 0, 0, -0.2);
-    // armour: grey plates (no blue) on shoulders and a helmet crest
-    const steel = _mat(0x8c8a80), rim = _mat(0xf2b53a);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10 + 0.05) * Math.PI * 2;
+      _put(head, _sphereGeo(0.16), i % 2 ? maneLight : mane, Math.cos(a) * 0.5, Math.sin(a) * 0.48, -0.2);
+      _put(head, _coneGeo(0.1, 0.26, 5), mane, Math.cos(a) * 0.6, Math.sin(a) * 0.58, -0.22).rotation.z = a - Math.PI / 2;
+    }
+    _put(head, _sphereGeo(0.36), mane, 0, 0, -0.24);
+    const steel = _mat(0x8c8a80, { rough: 0.45 }), gold = _mat(0xf2b53a, { rough: 0.35 });
+    _put(head, _sphereGeo(0.31), steel, 0, 0.12, -0.03, 1.15, 0.7, 1.05);         // helmet
+    _put(head, _boxGeo(0.06, 0.1, 0.5), gold, 0, 0.33, -0.03);                    // crest
+    _put(head, _boxGeo(0.06, 0.16, 0.04), steel, 0, 0.1, 0.3);                    // nose guard
     [-1, 1].forEach(function (s) {
-      _put(body, _boxGeo(0.14, 0.12, 0.5), steel, s * 0.34, 0.3, 0.1).rotation.z = -s * 0.5;
+      _put(body, _sphereGeo(0.22), steel, s * 0.33 * w, 0.24, 0.24, 1, 0.6, 1.15); // shoulder plates
+      _put(body, _torusGeo(0.18, 0.025), gold, s * 0.36 * w, 0.24, 0.24).rotation.y = Math.PI / 2;
     });
-    _put(body, _boxGeo(0.5, 0.06, 0.2), steel, 0, 0.36, 0.05);
-    _put(head, _boxGeo(0.07, 0.07, 0.3), rim, 0, 0.3, 0.1);                    // gold brow band
+    _put(body, _boxGeo(0.46, 0.07, 0.72), steel, 0, 0.34, -0.04);                 // back plate
+    _put(body, _boxGeo(0.48, 0.08, 0.05), gold, 0, 0.34, 0.33);
+    _put(body, _boxGeo(0.48, 0.08, 0.05), gold, 0, 0.34, -0.41);
+  }
+  if (type === 'chonk') {
+    // collar with a gold bell (the bell does not stop it eating)
+    _put(body, _torusGeo(0.26, 0.04), _mat(0xd9483b), 0, 0.14, 0.47).rotation.x = Math.PI / 2 - 0.6;
+    _put(body, _sphereGeo(0.07), _mat(0xf2b53a, { rough: 0.35 }), 0, -0.13, 0.62);
   }
 
-  // Tail: pivot at the rump, stalk grows upward then we lean it back.
+  // --- Tail: a chain of segments. Each one bends a little more, which makes
+  // a smooth curve, and the animation can whip it like a real tail.
   const tail = new THREE.Group();
-  tail.position.set(0, 0.05, -0.55);
+  tail.position.set(0, 0.1, -0.6);
   body.add(tail);
-  const tl = type === 'zoom' ? 0.7 : 0.55;
-  const stalk = _put(tail, _stalkGeo(0.1, tl), fur, 0, 0, 0);
-  stalk.rotation.x = -0.9;                                                      // lean backwards
-  const tip = _put(tail, _sphereGeo(0.09), type === 'tabby' ? _mat(st.stripe) : (type === 'lion' ? _mat(0x4a2a12) : fur),
-    0, Math.cos(0.9) * tl, -Math.sin(0.9) * tl);
-  if (type === 'lion') tip.scale.setScalar(1.7);
-  if (type === 'tabby') {
-    // dark rings on the tail
-    [0.35, 0.6, 0.85].forEach(function (f) {
-      const r = _put(tail, _torusGeo(0.085, 0.03), _mat(st.stripe), 0, Math.cos(0.9) * tl * f, -Math.sin(0.9) * tl * f);
-      r.rotation.x = Math.PI / 2 - 0.9;
-    });
+  const segCount = type === 'zoom' ? 5 : 4;
+  const segLen = type === 'zoom' ? 0.17 : 0.15;
+  const tailSegs = [];
+  let parent = tail;
+  for (let i = 0; i < segCount; i++) {
+    const seg = new THREE.Group();
+    if (i > 0) seg.position.y = segLen;
+    seg.rotation.x = i === 0 ? -1.0 : 0.28;          // lean back, then curl upward
+    seg.userData.bx = seg.rotation.x;
+    parent.add(seg);
+    const r = _r3(0.085 * (1 - i * 0.12) * (type === 'chonk' ? 1.2 : 1));
+    const last = i === segCount - 1;
+    const m = type === 'tabby' ? (i % 2 ? stripe : fur) : (last ? tipMat : fur);
+    _put(seg, _stalkGeo(r, segLen), m, 0, 0, 0);
+    _put(seg, _sphereGeo(_r3(r * 0.95)), m, 0, segLen, 0);
+    if (last && type === 'lion') _put(seg, _sphereGeo(0.15), tipMat, 0, segLen + 0.06, 0);   // tail tuft
+    tailSegs.push(seg);
+    parent = seg;
   }
 
-  // Legs: pivot at the hip so rotation.x swings them. Order: FL, FR, BL, BR.
+  // --- Legs: pivot at the hip so rotation.x swings them. Order: FL, FR, BL, BR.
   const legs = [];
-  const lx = 0.2 * w, legLen = 0.5;
-  [[lx, 0.36], [-lx, 0.36], [lx, -0.36], [-lx, -0.36]].forEach(function (p) {
+  const lx = 0.2 * w;
+  const sock = ghost ? fur : belly;
+  [[lx, 0.32, true], [-lx, 0.32, true], [lx, -0.34, false], [-lx, -0.34, false]].forEach(function (p) {
     const leg = new THREE.Group();
-    leg.position.set(p[0], bodyY - 0.12, p[1]);
+    leg.position.set(p[0], legLen + 0.1, p[1]);
     inner.add(leg);
-    _put(leg, _legGeo(0.085, legLen), fur, 0, 0, 0);
-    _put(leg, _sphereGeo(0.1), belly, 0, -legLen, 0.03, 1, 0.7, 1.3);          // paw
+    if (p[2]) _put(leg, _sphereGeo(0.13), fur, 0, -0.02, 0.02, 1, 1.25, 1.1);   // shoulder
+    else _put(leg, _sphereGeo(0.16), fur, 0, -0.02, -0.02, 1, 1.25, 1.15);      // thigh
+    _put(leg, _legGeo(0.075, legLen), fur, 0, 0, 0);
+    _put(leg, _sphereGeo(0.095), sock, 0, -legLen, 0.035, 1, 0.65, 1.35);       // paw
     legs.push(leg);
   });
 
+  _bakeModel(root, 'cat-' + type);
   root.userData = {
-    type: type, kind: 'cat', body: body, tail: tail, legs: legs, head: head,
-    bodyY: bodyY * 1, height: 1.2 * st.size, phase: Math.random() * 6.28,
+    type: type, kind: 'cat', body: body, tail: tail, tailSegs: tailSegs, legs: legs, head: head, ears: ears,
+    bodyY: bodyY, height: 1.2 * st.size, phase: Math.random() * 6.28,
     speedScale: type === 'zoom' ? 1.6 : (type === 'chonk' || type === 'lion' ? 0.6 : 1)
   };
   return root;
 }
 
-// Walk cycle: body bob, diagonal leg swing, tail sway.
+// Walk cycle: body bob, diagonal leg swing, head nod, whipping tail, ear flicks.
 function animateCat(group, t) {
   const u = group.userData;
   if (!u || u.kind !== 'cat') return;
   const s = t * 8 * u.speedScale + u.phase;
-  const swing = 0.65;
+  const swing = 0.6;
   const phases = [0, Math.PI, Math.PI, 0];            // diagonal pairs move together
   for (let i = 0; i < u.legs.length; i++) u.legs[i].rotation.x = Math.sin(s + phases[i]) * swing;
   u.body.position.y = u.bodyY + Math.abs(Math.sin(s)) * 0.05;
   u.body.rotation.z = Math.sin(s) * 0.03;             // tiny side roll
-  u.tail.rotation.y = Math.sin(t * 3 + u.phase) * 0.5; // sway
-  u.tail.rotation.x = Math.sin(t * 2 + u.phase) * 0.08;
+  u.head.rotation.x = Math.sin(s * 2) * 0.04;         // nod in step
+  u.head.rotation.y = Math.sin(t * 0.9 + u.phase) * 0.15;   // glance around
+  u.tail.rotation.y = Math.sin(t * 3 + u.phase) * 0.4;      // sway
+  // each tail segment swings a bit later than the one before: a wave runs down the tail
+  for (let i = 0; i < u.tailSegs.length; i++) {
+    u.tailSegs[i].rotation.z = Math.sin(t * 3.2 + u.phase - i * 0.7) * 0.22;
+    u.tailSegs[i].rotation.x = u.tailSegs[i].userData.bx + Math.sin(t * 2 + u.phase - i * 0.5) * 0.06;
+  }
+  for (let i = 0; i < u.ears.length; i++) {
+    const flick = Math.max(0, Math.sin(t * 1.7 + u.phase * 3 + i * 1.9) - 0.92) * 6;
+    u.ears[i].rotation.x = u.ears[i].userData.bx - flick;
+  }
 }
 
 /* ---------- 4. SHOP PORTRAITS (SVG) -------------------------------------
@@ -5940,15 +6268,18 @@ function applyTierLook(tower) {
   const [a, b] = tower.tiers;
   const group = new THREE.Group();
   if (a > 0) {
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.06 + a * 0.015, 8, 20),
+    // a ring around the neck, under the chin (head coordinates)
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.03 + a * 0.01, 8, 24),
       new THREE.MeshStandardMaterial({ color: TIER_COLORS[a - 1], roughness: 0.6 }));
-    collar.position.set(0, -0.4, 0.1); collar.rotation.x = Math.PI / 2; collar.castShadow = true;
+    collar.position.set(0, -0.31, 0.05); collar.rotation.x = Math.PI / 2 - 0.25; collar.castShadow = true;
     group.add(collar);
   }
   if (b > 0) {
-    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.09 + b * 0.03, 0.09 + b * 0.03, 0.04, 14),
+    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.045 + b * 0.018, 0.045 + b * 0.018, 0.03, 24),
       new THREE.MeshStandardMaterial({ color: TIER_COLORS[b - 1], roughness: 0.4 }));
-    medal.position.set(0, -0.62, 0.42); medal.rotation.x = Math.PI / 2; medal.castShadow = true;
+    // hangs on the chest, below the collar line
+    medal.position.set(0, -0.46, 0.36);
+    medal.rotation.x = Math.PI / 2 - 0.25; medal.castShadow = true;
     group.add(medal);
   }
   head.add(group);
@@ -6518,11 +6849,64 @@ function span(cls, text) {
   return s;
 }
 
-// Pom portrait: our own constant SVG from makePortraitSVG(), turned into real
-// elements with DOMParser + importNode (no innerHTML). Cached per tower type.
+// ----- Portraits: small photos of the real 3D Poms -----
+// At start-up every Pom type is rendered once, on its own, by a tiny second
+// renderer with studio lights. The picture is saved as a PNG data URL and used
+// in the shop cards, the tooltip, the upgrade panel and on the title card.
+// If WebGL refuses a second renderer, the drawn SVG portraits are used instead.
+const portraitURL = {};
+function renderPortraits() {
+  let r;
+  try {
+    r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+  } catch (e) { return; }
+  r.setPixelRatio(1);
+  r.setSize(256, 256, false);
+  r.setClearColor(0x000000, 0);                  // transparent background
+  const studio = new THREE.Scene();
+  studio.add(new THREE.HemisphereLight(0xfff4e0, 0xc09060, 1.6));   // warm light from below too
+  const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(2.5, 3, 4); studio.add(key);
+  const rim = new THREE.DirectionalLight(0xffe2b8, 1.4); rim.position.set(-3, 2.5, -2.5); studio.add(rim);
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
+  const box = new THREE.Box3(), size = new THREE.Vector3(), mid = new THREE.Vector3();
+  Object.keys(TOWER_TYPES).forEach(type => {
+    const m = makePom(type);
+    m.rotation.y = 0.45;                         // three-quarter view, like a trading card
+    studio.add(m);
+    box.setFromObject(m); box.getSize(size); box.getCenter(mid);
+    const h = Math.max(size.x, size.y, size.z);
+    cam.position.set(mid.x + h * 0.12, mid.y + h * 0.3, mid.z + h * 1.85);
+    cam.lookAt(mid.x, mid.y + h * 0.02, mid.z);
+    r.render(studio, cam);
+    try { portraitURL[type] = r.domElement.toDataURL('image/png'); } catch (e) { /* keep the SVG */ }
+    studio.remove(m);
+  });
+  r.dispose();
+  r.forceContextLoss();
+}
+// Swap the drawn Pom on the title card for the rendered one (called after the card is built)
+function useRenderedTitlePom() {
+  const old = document.querySelector('svg.lg-pom');
+  if (old && portraitURL.barker) {
+    const img = document.createElement('img');
+    img.className = 'lg-pom'; img.alt = ''; img.src = portraitURL.barker;
+    old.replaceWith(img);
+  }
+}
+
+// Pom portrait: the rendered photo when there is one, otherwise our own constant
+// SVG from makePortraitSVG(), turned into real elements with DOMParser + importNode
+// (no innerHTML). Cached per tower type.
 const portraitCache = {};
 function portraitNode(type) {
   if (!TOWER_TYPES[type]) return null;
+  if (portraitURL[type]) {
+    const img = document.createElement('img');
+    img.src = portraitURL[type];
+    img.alt = '';
+    img.draggable = false;
+    return img;
+  }
   if (!portraitCache[type]) {
     const doc = new DOMParser().parseFromString(makePortraitSVG(type), 'image/svg+xml');
     const svg = document.importNode(doc.documentElement, true);
@@ -7006,6 +7390,7 @@ function frame() {
 }
 
 buildWaveTable();
+renderPortraits();
 buildShop();
 buildUpgradePanel();
 refreshShop();
@@ -7027,6 +7412,7 @@ muted = loadMuted();
 showMuted(muted);
 Sfx.setMuted(muted);
 LegalGate.show(startGame, new URLSearchParams(location.search).get('title') === '1');
+useRenderedTitlePom();
 
 // Handy hooks for the automatic test scripts (not used by the game itself)
 window.__game = {
@@ -7035,7 +7421,7 @@ window.__game = {
   get selected() { return selectedTower; },
   setPaused, endGame, burst, startGame, Sfx, showBanner, showToast, damageEnemy, get gameTime() { return gameTime; },
   get state() { return { started, paused, pomsPlaced, bestRound, muted, shakeAmp, gold, lives, round, waveActive, catsStopped, gameOver, victory, placing: !!placingType, autoRounds, autoTimer }; },
-  backgroundTick,
+  backgroundTick, makePom, makeCat, animatePom, animateCat,
   setCam(x, z, d, yaw = 0) { camTarget.set(x, 0, z); camDist = camDistGoal = d; camYaw = camYawGoal = yaw; updateCamera(); },
   setGold(g) { gold = g; }
 };
