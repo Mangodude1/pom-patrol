@@ -458,7 +458,9 @@ button { font: inherit; color: inherit; }
 #toast {
   position: absolute; left: 50%; bottom: 5.4rem; z-index: 6;
   display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 1.1rem 0.55rem 0.55rem;
-  font-weight: 900; font-size: 1.05rem; white-space: nowrap;
+  /* As wide as the message, but long messages wrap instead of running off a small screen. */
+  width: max-content; max-width: min(40rem, calc(100vw - 2rem)); line-height: 1.25;
+  font-weight: 900; font-size: 1.05rem;
   background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-3);
   transform: translateX(-50%) rotate(1deg) scale(0.5); opacity: 0; visibility: hidden;
   transition: transform 0.2s var(--bounce), opacity 0.12s, visibility 0s 0.2s;
@@ -506,9 +508,10 @@ kbd {
   display: grid; place-items: center; transform: rotate(-2deg);
 }
 .board-sign h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 2rem; line-height: 1; }
-.menu { width: 20rem; padding-top: 3rem; }
+/* The menu is wide enough for its longest label ("Auto rounds" + "On"), but never wider than the screen. */
+.menu { width: min(23rem, 100%); padding-top: 3rem; }
 .menu-list { display: flex; flex-direction: column; gap: 0.85rem; }
-.menu-list .btn { width: 100%; justify-content: flex-start; padding-left: 0.9rem; font-size: 1.55rem; }
+.menu-list .btn { width: 100%; justify-content: flex-start; padding-left: 0.9rem; font-size: 1.55rem; white-space: nowrap; }
 .menu-list .btn .i { font-size: 1.25em; }
 .sound-state { margin-left: auto; font-size: 0.85em; }
 #menu-sound .i-off { display: none; }
@@ -516,7 +519,7 @@ kbd {
 #menu-sound.is-muted .i-off { display: inline-block; }
 #menu-sound.is-muted { --bg: var(--stone); --lip: var(--stone-dark); --hi: #ddd4be; }
 
-.endgame { width: 35rem; padding: 3.4rem 3rem 2.4rem; }
+.endgame { width: min(35rem, 100%); padding: 3.4rem 3rem 2.4rem; }
 #victory-screen .endgame { padding-top: 4.4rem; }
 .end-title { margin: 0; position: absolute; left: 0; right: 0; top: -2.5rem; font-family: var(--display); font-weight: 400; font-size: 4.1rem; line-height: 1; --ol: var(--ol-heavy); text-shadow: var(--sh-3); }
 .end-sub { margin: 0.3rem auto 1.1rem; max-width: 26rem; font-size: 1.05rem; line-height: 1.4; color: #5a3b22; }
