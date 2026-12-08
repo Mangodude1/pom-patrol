@@ -8,19 +8,29 @@ Pomeranian dog towers guard their den against waves of cats in a 3D jungle.
 
 Pom Patrol is a free tower defense game that runs in your web browser. There is nothing to install.
 
+**Play it here: https://mangodude1.github.io/pom-patrol/**
+
 ## How to play
 
-- Open index.html in a modern web browser, or
-- Play the hosted copy on GitHub Pages, if this repository has it turned on.
+- Open the link above in a modern web browser (Chrome, Edge, Firefox or Safari), or
+- Download this repository and open index.html.
 
-The Game loads three.js and fonts from the internet, so it needs a connection to start.
+The game loads three.js and fonts from the internet, so it needs a connection to start.
+
+## What's new
+
+- Rounds start by themselves 3 seconds after the last one ends. You can turn this off with "Auto rounds" in the pause menu.
+- The game keeps running when you switch to another tab, so a round can finish in the background.
+- New furry Pomeranian models and more detailed cats, with ears, tails and whiskers that move.
+- The shop and upgrade pictures are now made from the real 3D models.
+- All menu and message text fits on small screens, including phones.
 
 ## Controls
 
 - Left-click: place a tower, or select one.
 - Esc: cancel placing a tower, deselect, or pause when nothing is selected.
 - Q / E or middle-drag: rotate the camera. R: reset the view.
-- Space: start a round, or fast-forward.
+- Space: start a round early, or fast-forward.
 - Backspace or Delete: sell the selected tower.
 - Tab: cycle targeting.
 - , (comma) and . (period): buy the path 1 or path 2 upgrade for the selected tower.
