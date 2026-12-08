@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pom Patrol: Jungle Defense</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; worker-src blob:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
@@ -1064,6 +1064,9 @@ body:has(#lg-root:not([hidden])) #hud { visibility: hidden; }
       <button type="button" class="btn btn--sky" id="menu-sound" aria-pressed="true">
         <svg class="i i-on" aria-hidden="true"><use href="#icon-sound-on"/></svg><svg class="i i-off" aria-hidden="true"><use href="#icon-sound-off"/></svg>Sound<span class="sound-state" id="menu-sound-state">On</span>
       </button>
+      <button type="button" class="btn btn--sky" id="menu-auto" aria-pressed="true">
+        <svg class="i" aria-hidden="true"><use href="#icon-fast-forward"/></svg>Auto rounds<span class="sound-state" id="menu-auto-state">On</span>
+      </button>
       <button type="button" class="btn btn--cream" id="menu-quit"><svg class="i" aria-hidden="true"><use href="#icon-kennel"/></svg>Quit to title</button>
     </div>
   </div>
@@ -1199,7 +1202,9 @@ const CONFIG = {
   // Wave table is built from these numbers (see buildWaveTable)
   waves: { baseCount: 6, countPerRound: 1.2, baseGap: 1.1, gapShrink: 0.025, minGap: 0.35, hpGrowth: 0.07 },
 
-  sellRefund: 0.7                                          // fraction of money spent that you get back when selling
+  sellRefund: 0.7,                                         // fraction of money spent that you get back when selling
+  autoStartDelay: 3,                                       // seconds between rounds when Auto rounds is on
+  backgroundCatchUp: 30                                    // most game seconds simulated in one go while the tab is hidden
 };
 
 // Tower stats. "attack" decides what the tower does: shoot a projectile or ground-pound.
@@ -1338,6 +1343,8 @@ let paused = false;
 let pomsPlaced = 0;
 let bestRound = 0;
 let muted = false;
+let autoRounds = true;         // start the next round by itself after the last one ends (toggle in the pause menu)
+let autoTimer = 0;             // seconds left before the next round starts by itself (0 = not counting)
 const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);             // 1 = normal speed, 2 = fast-forward
 
 let placingType = null;        // the tower type being placed (null = not placing)
@@ -6633,7 +6640,8 @@ function updateHud() {
   }
   // Play token: 'play' between rounds, fast-forward toggle (1x / 2x) during a round
   const state = (gameOver || victory) ? 'done' : !waveActive ? 'play' : timeScale === 2 ? 'ff2' : 'ff1';
-  const key = state + shown;
+  const wait = state === 'play' && autoTimer > 0 ? Math.ceil(autoTimer) : 0;   // auto-start countdown
+  const key = state + shown + '/' + wait;
   if (hud.play !== key) {
     hud.play = key;
     const b = el('btn-play');
@@ -6641,7 +6649,8 @@ function updateHud() {
     b.classList.toggle('is-2x', state === 'ff2');
     b.classList.toggle('is-disabled', state === 'done');
     b.setAttribute('aria-disabled', state === 'done' ? 'true' : 'false');
-    el('play-label').textContent = state === 'ff2' ? 'Speed 2x' : state === 'ff1' ? 'Speed 1x' : 'Round ' + shown;
+    el('play-label').textContent = state === 'ff2' ? 'Speed 2x' : state === 'ff1' ? 'Speed 1x'
+      : wait ? 'Round ' + shown + ' in ' + wait : 'Round ' + shown;
     b.setAttribute('aria-label', state === 'play' ? 'Start round ' + shown
       : state === 'ff2' ? 'Back to normal speed' : state === 'ff1' ? 'Fast-forward' : 'Game over');
   }
@@ -6826,6 +6835,14 @@ el('menu-restart').addEventListener('click', restartSameRoad);
 el('menu-quit').addEventListener('click', () => reloadWith('?title=1'));
 el('btn-mute').addEventListener('click', () => setMuted(!muted));
 el('menu-sound').addEventListener('click', () => setMuted(!muted));
+// Auto rounds on/off. Only kept for this visit (not saved), so the privacy notice stays accurate.
+el('menu-auto').addEventListener('click', () => {
+  autoRounds = !autoRounds;
+  if (!autoRounds) autoTimer = 0;
+  else if (!waveActive && round > 0) autoTimer = CONFIG.autoStartDelay;
+  el('menu-auto').setAttribute('aria-pressed', String(autoRounds));
+  el('menu-auto-state').textContent = autoRounds ? 'On' : 'Off';
+});
 el('btn-retry').addEventListener('click', restartSameRoad);
 el('btn-newroad').addEventListener('click', newRoad);
 el('btn-again').addEventListener('click', restartSameRoad);
@@ -6873,7 +6890,8 @@ function buildWaveTable() {
 }
 
 function startWave() {
-  if (waveActive || inputLocked()) return;
+  if (waveActive || inputLocked() || round >= CONFIG.totalRounds) return;
+  autoTimer = 0;
   round++;
   currentWave = WAVES[round - 1];
   spawnLeft = currentWave.list.length;
@@ -6888,7 +6906,15 @@ function startWave() {
 
 
 function updateWave(dt) {
-  if (!waveActive) return;
+  if (!waveActive) {
+    // Auto rounds: count down between rounds, then start the next one by itself.
+    // This runs on game time, so it also works while the tab is in the background.
+    if (autoTimer > 0) {
+      autoTimer -= dt;
+      if (autoTimer <= 0) { autoTimer = 0; if (autoRounds) startWave(); }
+    }
+    return;
+  }
   if (spawnLeft > 0) {
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
@@ -6902,6 +6928,7 @@ function updateWave(dt) {
     waveActive = false;
     gold += CONFIG.rewards.roundBonusBase + round * CONFIG.rewards.roundBonusPerRound;
     if (round >= CONFIG.totalRounds && !gameOver) endGame(true);
+    else if (autoRounds && !gameOver) autoTimer = CONFIG.autoStartDelay;
   }
 }
 
@@ -6918,6 +6945,43 @@ function update(dt) {
   updateParticles(dt);
 }
 
+// The game only moves when it has started, is not paused and is not over.
+// Returns true if it moved.
+function stepGame(dt) {
+  if (!started || paused || gameOver || victory) return false;
+  for (let i = 0; i < timeScale; i++) update(dt);
+  return true;
+}
+
+// ----- Background play -----
+// Browsers stop requestAnimationFrame when the tab is hidden, which would freeze
+// the game. So while hidden, a tiny Web Worker sends a "tick" ten times a second
+// (worker timers keep running in background tabs) and we step the game forward
+// by the real time that passed, in small 0.05s slices so nothing tunnels.
+// Nothing is drawn while hidden; drawing starts again when you come back.
+let lastTick = performance.now();
+function backgroundTick() {
+  if (!document.hidden) return;                      // visible: frame() does the work
+  const now = performance.now();
+  let left = Math.min((now - lastTick) / 1000, CONFIG.backgroundCatchUp);
+  lastTick = now;
+  while (left > 0.0005) {
+    const dt = Math.min(left, 0.05);
+    if (!stepGame(dt)) break;
+    left -= dt;
+  }
+}
+(function startBackgroundTicker() {
+  const fallback = () => setInterval(backgroundTick, 250);   // throttled, but better than nothing
+  try {
+    const src = 'setInterval(function () { postMessage(0); }, 100);';   // constant code, no user input
+    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    const worker = new Worker(url);
+    worker.onmessage = backgroundTick;
+    worker.onerror = () => { worker.terminate(); fallback(); };
+  } catch (e) { fallback(); }
+})();
+
 const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -6930,9 +6994,8 @@ function frame() {
     camera.position.y += (Math.random() - 0.5) * shakeAmp;
     shakeAmp = Math.max(0, shakeAmp - dt * 2.5);
   }
-  // the game only moves when it has started, is not paused and is not over
-  if (started && !paused && !gameOver && !victory) for (let i = 0; i < timeScale; i++) update(dt);
-  else if (started) { updateParticles(0); }
+  if (!stepGame(dt) && started) updateParticles(0);
+  lastTick = performance.now();
   // Scenery (wind, water, fireflies) runs on its own clock that stops while the game is paused
   if (!paused) worldTime += dt;
   world.update(dt, worldTime);
@@ -6971,7 +7034,8 @@ window.__game = {
   WAVES, ENEMY_TYPES, TOWER_TYPES, UPGRADES, effects, resetView, buyUpgrade, canUpgrade, sellTower, sellValue, cycleTargeting, findTarget, selectTower, deselectTower, computeStats, placeTower, checkPlacement, startWave, startPlacing, update, spawnEnemy,
   get selected() { return selectedTower; },
   setPaused, endGame, burst, startGame, Sfx, showBanner, showToast, damageEnemy, get gameTime() { return gameTime; },
-  get state() { return { started, paused, pomsPlaced, bestRound, muted, shakeAmp, gold, lives, round, waveActive, catsStopped, gameOver, victory, placing: !!placingType }; },
+  get state() { return { started, paused, pomsPlaced, bestRound, muted, shakeAmp, gold, lives, round, waveActive, catsStopped, gameOver, victory, placing: !!placingType, autoRounds, autoTimer }; },
+  backgroundTick,
   setCam(x, z, d, yaw = 0) { camTarget.set(x, 0, z); camDist = camDistGoal = d; camYaw = camYawGoal = yaw; updateCamera(); },
   setGold(g) { gold = g; }
 };
